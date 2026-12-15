@@ -1,0 +1,99 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --hubble-primary: #7c3aed;
+    --hubble-primary-light: #8b5cf6;
+    --hubble-brand-deep: #6535ea;
+    --hubble-accent-pink: #ff3b8a;
+    --hubble-bg: #f8f6ff;
+    --hubble-surface: #ffffff;
+    --hubble-surface-soft: #f3effe;
+    --hubble-border: #ddd3f9;
+    --hubble-input-bg: #fbfaff;
+    --hubble-text-primary: #4c1d95;
+    --hubble-text-body: #4b5563;
+    --hubble-text-muted: #8b7fb8;
+    --hubble-placeholder: #a99fc9;
+    --hubble-font-scale: 1;
+  }
+
+  .dark {
+    --hubble-bg: #140c2c;
+    --hubble-surface: #241538;
+    --hubble-surface-soft: #1c1238;
+    --hubble-border: #3d2a70;
+    --hubble-input-bg: #2c1b58;
+    --hubble-text-primary: #f5f1ff;
+    --hubble-text-body: #d8ccff;
+    --hubble-text-muted: #a99bd1;
+    --hubble-placeholder: #8b7fb8;
+  }
+
+  html {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-size: calc(16px * var(--hubble-font-scale));
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  html.a11y-large-text {
+    --hubble-font-scale: 1.125;
+  }
+
+  html.a11y-high-contrast {
+    --hubble-border: #6535ea;
+    --hubble-text-body: #1f1137;
+    --hubble-text-muted: #4c1d95;
+  }
+
+  html.dark.a11y-high-contrast {
+    --hubble-border: #c4a8ff;
+    --hubble-text-primary: #ffffff;
+    --hubble-text-body: #f5f1ff;
+    --hubble-text-muted: #d8ccff;
+  }
+
+  html.a11y-reduce-motion *,
+  html.a11y-reduce-motion *::before,
+  html.a11y-reduce-motion *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--hubble-bg);
+    color: var(--hubble-text-body);
+    min-height: 100vh;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: 'Fredoka', sans-serif;
+  }
+}
+
+@layer utilities {
+  .focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-hubble-primary focus-visible:ring-offset-2 dark:focus-visible:ring-cosmic-accent dark:focus-visible:ring-offset-cosmic-bg;
+  }
+
+  .hubble-card {
+    @apply rounded-3xl border border-hubble-purpleBorder/80 bg-white shadow-hubble dark:border-cosmic-border dark:bg-cosmic-surface/95 dark:shadow-cosmic;
+  }
+
+  .scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}

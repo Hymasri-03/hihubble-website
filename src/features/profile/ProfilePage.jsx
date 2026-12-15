@@ -1,0 +1,634 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Bookmark,
+  Camera,
+  Edit3,
+  Film,
+  Image as ImageIcon,
+  Pencil,
+  Settings as SettingsIcon,
+  Tag,
+  UserPlus,
+  Video,
+  X,
+} from 'lucide-react';
+import { hubclipService, postService, profileService } from '@/services';
+import { useAppStore, useToastStore } from '@/store';
+import {
+  AdaptiveModal,
+  Avatar,
+  Badge,
+  Button,
+  EmptyState,
+  FeedCardSkeleton,
+  Input,
+} from '@/components/ui';
+import { CreateHubModal } from '@/features/create/CreateHubModal';
+import { MusicBadge } from '@/features/music';
+import { SettingsModal } from '@/features/settings/SettingsModal';
+import { EditProfileModal } from './EditProfileModal';
+import { EditCoverModal } from './EditCoverModal';
+import { createLocalMediaUrl, formatCompactCount } from '@/utils/format';
+
+const PROFILE_ICON_TABS = [
+  { id: 'posts', label: 'Your Posts', icon: ImageIcon },
+  { id: 'hubclips', label: 'Hubclips', icon: Video },
+  { id: 'saved', label: 'Saved Hubbs', icon: Bookmark },
+  { id: 'tagged', label: 'Tagged', icon: Tag },
+];
+
+export default function ProfilePage() {
+  const navigate = useNavigate();
+  const avatarInputRef = useRef(null);
+  const showToast = useToastStore((s) => s.showToast);
+
+  const currentUser = useAppStore((s) => s.currentUser);
+  const session = useAppStore((s) => s.session);
+  const savedPostIds = useAppStore((s) => s.savedPostIds || {});
+  const followedAuthors = useAppStore((s) => s.followedAuthors || {});
+  const taggedPeople = useAppStore((s) => s.taggedPeople || []);
+  const addTaggedPerson = useAppStore((s) => s.addTaggedPerson);
+  const removeTaggedPerson = useAppStore((s) => s.removeTaggedPerson);
+  const storePostsCount = useAppStore((s) => (s.posts || []).length);
+
+  const [loading, setLoading] = useState(true);
+  const [posts, setPosts] = useState([]);
+  const [clips, setClips] = useState([]);
+  const [hubbers, setHubbers] = useState([]);
+
+  const [activeTab, setActiveTab] = useState('tagged');
+  const [taggedSubTab, setTaggedSubTab] = useState('people');
+  const [showTagForm, setShowTagForm] = useState(false);
+  const [tagName, setTagName] = useState('');
+  const [tagHandle, setTagHandle] = useState('');
+  const [tagNote, setTagNote] = useState('Stargazing into the cosmos');
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [editCoverOpen, setEditCoverOpen] = useState(false);
+  const [hubbersModalOpen, setHubbersModalOpen] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    Promise.all([
+      postService.getFeed('for-you', 'trending'),
+      hubclipService.getHubClips(),
+      profileService.getHubbers(),
+    ])
+      .then(([feed, clipList, hubberList]) => {
+        if (!active) return;
+        setPosts(feed);
+        setClips(clipList);
+        setHubbers(hubberList);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setLoading(false);
+        showToast('Could not load profile data', 'error');
+      });
+    return () => {
+      active = false;
+    };
+  }, [storePostsCount, showToast]);
+
+  const userPosts = posts.filter((p) => p.isUserCreated);
+  const savedPosts = posts.filter((p) => Boolean(savedPostIds[p.id]));
+
+  const handleAvatarUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!session || session.isGuest) {
+      showToast('Guest mode is read-only', 'error', 'Sign in to change your avatar.');
+      return;
+    }
+    const url = createLocalMediaUrl(file);
+    await profileService.updateProfile({ avatarUrl: url });
+    showToast('Avatar updated!', 'success');
+  };
+
+  const handleAddTagPerson = (e) => {
+    e.preventDefault();
+    if (!session || session.isGuest) {
+      showToast('Guest mode is read-only', 'error', 'Sign in to tag friends.');
+      return;
+    }
+    if (!tagName.trim() || !tagHandle.trim()) {
+      showToast('Name and handle are required', 'error');
+      return;
+    }
+    const cleanHandle = tagHandle.trim().startsWith('@')
+      ? tagHandle.trim()
+      : `@${tagHandle.trim()}`;
+    addTaggedPerson({
+      id: `tag_${Date.now()}`,
+      name: tagName.trim(),
+      handle: cleanHandle,
+      avatar:
+        'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?q=80&w=200&auto=format&fit=crop',
+      taggedInTitle: tagNote.trim() || 'Latest Hub Post',
+      taggedDate: 'Just now',
+    });
+    setTagName('');
+    setTagHandle('');
+    setShowTagForm(false);
+    showToast(`${tagName.trim()} tagged in your universe!`, 'success');
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <FeedCardSkeleton />
+        <FeedCardSkeleton />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Main Profile Card matching Screenshot 3 */}
+      <section className="hubble-card overflow-hidden">
+        {/* Soft Lavender / Custom Cover Banner */}
+        <div
+          className="relative h-36 w-full sm:h-44"
+          style={{
+            background:
+              currentUser.coverGradient ||
+              'linear-gradient(135deg, #ECE6FF 0%, #E5DEFF 55%, #F0EAFF 100%)',
+          }}
+        >
+          {currentUser.coverCustomImage && (
+            <img
+              src={currentUser.coverCustomImage}
+              alt="Profile cover banner"
+              className="h-full w-full object-cover"
+            />
+          )}
+
+          {/* Top-Left Settings Gear Button */}
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Open Settings"
+            className="focus-ring absolute left-3.5 top-3.5 flex h-9 w-9 items-center justify-center rounded-full border border-hubble-purpleBorder/80 bg-white/85 text-[#1E1438] shadow-hubble-sm backdrop-blur-sm transition-colors hover:bg-white dark:border-cosmic-border dark:bg-cosmic-surface/85 dark:text-white"
+          >
+            <SettingsIcon className="h-4 w-4" />
+          </button>
+
+          {/* Bottom-Right Purple "Edit" Pill Button */}
+          <button
+            type="button"
+            onClick={() => setEditCoverOpen(true)}
+            className="focus-ring absolute bottom-3 right-3.5 inline-flex items-center gap-1.5 rounded-full bg-hubble-gradient px-3.5 py-1.5 text-xs font-bold text-white shadow-hubble-sm hover:brightness-105"
+          >
+            <Pencil className="h-3 w-3" aria-hidden="true" />
+            Edit
+          </button>
+        </div>
+
+        {/* Profile Identity Row (Rounded-Square Avatar + Name/Handle/Bio + Quick Edit) */}
+        <div className="px-4 pb-4 pt-3 sm:px-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3.5">
+              {/* Rounded-Square Avatar with Camera Badge */}
+              <div className="relative -mt-8 shrink-0">
+                <img
+                  src={currentUser.avatarUrl}
+                  alt={currentUser.name}
+                  className="h-[78px] w-[78px] rounded-2xl border-[3px] border-white object-cover shadow-hubble-sm dark:border-cosmic-surface"
+                />
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarUpload}
+                  className="hidden"
+                  aria-label="Change profile avatar"
+                />
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  aria-label="Upload new avatar"
+                  className="focus-ring absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full bg-hubble-gradient text-white shadow-hubble-sm ring-2 ring-white dark:ring-cosmic-surface"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="min-w-0 pt-0.5">
+                <h1 className="font-display text-xl font-bold leading-tight text-[#1E1438] dark:text-white">
+                  {currentUser.name}
+                </h1>
+                <p className="text-xs font-semibold text-hubble-textMuted dark:text-cosmic-muted">
+                  {currentUser.handle}
+                </p>
+                <p className="mt-0.5 text-xs text-hubble-textBody dark:text-cosmic-muted">
+                  {currentUser.bio}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setEditProfileOpen(true)}
+              aria-label="Edit Profile"
+              title="Edit Profile"
+              className="focus-ring mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-hubble-purpleBorder bg-hubble-purpleBg text-hubble-primary hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:bg-cosmic-elevated dark:text-cosmic-accent"
+            >
+              <Edit3 className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 3-Column Stats Row matching Screenshot 3 (YOUR POSTS | HUBBERS | HUBS) */}
+          <div className="mt-4 grid grid-cols-3 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('posts')}
+              className="focus-ring flex flex-col items-center justify-center rounded-2xl border border-hubble-purpleBorder/80 bg-white py-3 text-center shadow-[0_2px_6px_rgba(124,58,237,0.05)] transition-colors hover:bg-hubble-purpleBg/40 dark:border-cosmic-border dark:bg-cosmic-elevated/70"
+            >
+              <span className="font-display text-lg font-bold text-[#1E1438] dark:text-white">
+                {userPosts.length}
+              </span>
+              <span className="mt-0.5 text-[10px] font-bold tracking-wider text-hubble-textMuted dark:text-cosmic-muted">
+                YOUR POSTS
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setHubbersModalOpen(true)}
+              className="focus-ring flex flex-col items-center justify-center rounded-2xl border border-hubble-purpleBorder/80 bg-white py-3 text-center shadow-[0_2px_6px_rgba(124,58,237,0.05)] transition-colors hover:bg-hubble-purpleBg/40 dark:border-cosmic-border dark:bg-cosmic-elevated/70"
+            >
+              <span className="font-display text-lg font-bold text-[#1E1438] dark:text-white">
+                {hubbers.length}
+              </span>
+              <span className="mt-0.5 text-[10px] font-bold tracking-wider text-hubble-textMuted dark:text-cosmic-muted">
+                HUBBERS
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('hubclips')}
+              className="focus-ring flex flex-col items-center justify-center rounded-2xl border border-hubble-purpleBorder/80 bg-white py-3 text-center shadow-[0_2px_6px_rgba(124,58,237,0.05)] transition-colors hover:bg-hubble-purpleBg/40 dark:border-cosmic-border dark:bg-cosmic-elevated/70"
+            >
+              <span className="font-display text-lg font-bold text-[#1E1438] dark:text-white">
+                {clips.length}
+              </span>
+              <span className="mt-0.5 text-[10px] font-bold tracking-wider text-hubble-textMuted dark:text-cosmic-muted">
+                HUBS
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* 4-Icon Underline Tab Bar matching Screenshot 3 */}
+        <div
+          role="tablist"
+          aria-label="Profile content tabs"
+          className="grid grid-cols-4 border-t border-hubble-purpleBorder/70 dark:border-cosmic-border"
+        >
+          {PROFILE_ICON_TABS.map((tab) => {
+            const TabIcon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-label={tab.label}
+                title={tab.label}
+                onClick={() => setActiveTab(tab.id)}
+                className={`focus-ring relative flex items-center justify-center py-3 transition-colors ${
+                  isActive
+                    ? 'text-hubble-primary dark:text-cosmic-accent'
+                    : 'text-hubble-textMuted hover:text-hubble-textPrimary dark:text-cosmic-muted dark:hover:text-white'
+                }`}
+              >
+                <TabIcon className="h-5 w-5" />
+                {isActive && (
+                  <span className="absolute bottom-0 left-3 right-3 h-[2.5px] rounded-full bg-hubble-primary dark:bg-cosmic-accent" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Tab Content */}
+      {activeTab === 'posts' ? (
+        userPosts.length === 0 ? (
+          <EmptyState
+            icon={<Camera className="h-7 w-7" />}
+            title="No hubs shared yet."
+            description="Capture a moment or post an update to share with your hubbers!"
+            actionLabel="+ Create First Hub"
+            onAction={() => setComposerOpen(true)}
+          />
+        ) : (
+          <div className="space-y-3">
+            {userPosts.map((post) => (
+              <article key={post.id} className="hubble-card p-4 space-y-2.5">
+                {post.music && (
+                  <MusicBadge variant="post" contextId={`profile-${post.id}`} music={post.music} />
+                )}
+                <p className="text-sm text-hubble-textPrimary dark:text-white">{post.caption}</p>
+                {post.mediaUri && !post.isVideo && (
+                  <img
+                    src={post.mediaUri}
+                    alt={post.caption}
+                    loading="lazy"
+                    className="max-h-72 w-full rounded-2xl object-cover"
+                  />
+                )}
+              </article>
+            ))}
+          </div>
+        )
+      ) : activeTab === 'hubclips' ? (
+        clips.length === 0 ? (
+          <EmptyState
+            icon={<Film className="h-7 w-7" />}
+            title="No Hubclips yet."
+            description="Share short video clips and let your creativity shine across Hubble!"
+            actionLabel="+ Record Hubclip"
+            onAction={() => navigate('/hubbing')}
+          />
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {clips.map((clip) => (
+              <button
+                key={clip.id}
+                type="button"
+                onClick={() => navigate('/hubbing')}
+                className="focus-ring group relative aspect-[9/14] overflow-hidden rounded-2xl border border-hubble-purpleBorder bg-cosmic-bg dark:border-cosmic-border"
+              >
+                <img
+                  src={clip.posterUri}
+                  alt={clip.caption}
+                  loading="lazy"
+                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                />
+                <span className="absolute bottom-2 left-2 rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                  ▶ {formatCompactCount(clip.likesCount)}
+                </span>
+              </button>
+            ))}
+          </div>
+        )
+      ) : activeTab === 'saved' ? (
+        savedPosts.length === 0 ? (
+          <EmptyState
+            icon={<Bookmark className="h-7 w-7" />}
+            title="No saved Hubs yet."
+            description="Items you bookmark will appear here for easy access anytime."
+            actionLabel="Explore Hubs"
+            onAction={() => navigate('/')}
+          />
+        ) : (
+          <div className="space-y-3">
+            {savedPosts.map((post) => (
+              <article key={post.id} className="hubble-card p-4 space-y-2.5">
+                <div className="flex items-center gap-2.5">
+                  <Avatar src={post.authorAvatar} name={post.authorName} size="sm" ring />
+                  <div>
+                    <p className="text-sm font-bold text-hubble-textPrimary dark:text-white">
+                      {post.authorName}
+                    </p>
+                    <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                      {post.handle}
+                    </p>
+                  </div>
+                </div>
+                {post.music && (
+                  <MusicBadge variant="post" contextId={`saved-${post.id}`} music={post.music} />
+                )}
+                <p className="text-sm text-hubble-textBody dark:text-cosmic-muted">{post.caption}</p>
+              </article>
+            ))}
+          </div>
+        )
+      ) : (
+        /* Tagged Section matching Screenshot 3 */
+        <section className="hubble-card p-4 sm:p-5 space-y-4">
+          {/* Header Row */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-hubble-purpleSoft text-hubble-primary dark:bg-cosmic-elevated dark:text-cosmic-accent">
+                <Tag className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display text-base font-bold text-[#1E1438] dark:text-white">
+                    Tagged
+                  </h2>
+                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-hubble-primary px-1.5 text-[11px] font-bold text-white">
+                    {taggedPeople.length}
+                  </span>
+                </div>
+                <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                  Friends and hubbers tagged in your universe
+                </p>
+              </div>
+            </div>
+
+            <Button
+              size="sm"
+              leftIcon={showTagForm ? <X className="h-3.5 w-3.5" /> : <UserPlus className="h-3.5 w-3.5" />}
+              onClick={() => setShowTagForm((prev) => !prev)}
+            >
+              {showTagForm ? 'Cancel' : '+ Tag Person'}
+            </Button>
+          </div>
+
+          {/* Inline Tag Person Form */}
+          {showTagForm && (
+            <form
+              onSubmit={handleAddTagPerson}
+              className="space-y-3 rounded-2xl border border-hubble-purpleBorder bg-hubble-purpleBg/65 p-3.5 dark:border-cosmic-border dark:bg-cosmic-elevated/70"
+            >
+              <p className="text-xs font-bold text-hubble-textPrimary dark:text-white">
+                Tag a Person in your Hubs
+              </p>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <Input
+                  value={tagName}
+                  onChange={(e) => setTagName(e.target.value)}
+                  placeholder="Full Name (e.g. Alex Rivers)"
+                  aria-label="Tagged person full name"
+                />
+                <Input
+                  value={tagHandle}
+                  onChange={(e) => setTagHandle(e.target.value)}
+                  placeholder="Handle (@alex_r)"
+                  aria-label="Tagged person handle"
+                />
+              </div>
+              <Input
+                value={tagNote}
+                onChange={(e) => setTagNote(e.target.value)}
+                placeholder="Tagged in (e.g. Stargazing into the cosmos)"
+                aria-label="Tagged context"
+              />
+              <div className="flex justify-end">
+                <Button type="submit" size="sm">
+                  Add Tag
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {/* Full-width 2-Pill Bar: Tagged People (3) | Tagged Posts (0) */}
+          <div className="grid grid-cols-2 rounded-2xl border border-hubble-purpleBorder/80 bg-[#FBF9FF] p-1 dark:border-cosmic-border dark:bg-cosmic-elevated/80">
+            <button
+              type="button"
+              onClick={() => setTaggedSubTab('people')}
+              className={`focus-ring rounded-xl py-2 text-xs font-bold transition-all ${
+                taggedSubTab === 'people'
+                  ? 'bg-hubble-gradient text-white shadow-hubble-sm'
+                  : 'text-hubble-textPrimary dark:text-cosmic-accent'
+              }`}
+            >
+              Tagged People ({taggedPeople.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setTaggedSubTab('posts')}
+              className={`focus-ring rounded-xl py-2 text-xs font-bold transition-all ${
+                taggedSubTab === 'posts'
+                  ? 'bg-hubble-gradient text-white shadow-hubble-sm'
+                  : 'text-hubble-textPrimary dark:text-cosmic-accent'
+              }`}
+            >
+              Tagged Posts (0)
+            </button>
+          </div>
+
+          {/* Tagged List */}
+          {taggedSubTab === 'people' ? (
+            taggedPeople.length === 0 ? (
+              <EmptyState
+                icon={<Tag className="h-7 w-7" />}
+                title="No tagged people yet."
+                description="Tag your friends and teammates in posts to highlight them here!"
+                actionLabel="+ Tag Someone"
+                onAction={() => setShowTagForm(true)}
+              />
+            ) : (
+              <div className="space-y-2.5">
+                {taggedPeople.map((person) => (
+                  <div
+                    key={person.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-hubble-purpleBorder/70 bg-white px-3.5 py-3 dark:border-cosmic-border dark:bg-cosmic-surfaceAlt"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Avatar src={person.avatar} name={person.name} size="md" />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-baseline gap-1.5">
+                          <span className="text-sm font-bold text-[#1E1438] dark:text-white">
+                            {person.name}
+                          </span>
+                          <span className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                            {person.handle}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                          <Tag className="h-3 w-3 shrink-0 text-hubble-primary dark:text-cosmic-accent" />
+                          {person.taggedInTitle}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        removeTaggedPerson(person.id);
+                        showToast(`Untagged ${person.name}`, 'info');
+                      }}
+                      className="focus-ring inline-flex shrink-0 items-center gap-1 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-3 py-1.5 text-xs font-bold text-[#EF4444] transition-colors hover:bg-[#FEE2E2] dark:border-red-800 dark:bg-red-950/50 dark:text-red-300"
+                    >
+                      <Tag className="h-3 w-3" aria-hidden="true" />
+                      Untag
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : (
+            <EmptyState
+              icon={<ImageIcon className="h-7 w-7" />}
+              title="No tagged posts yet."
+              description="Posts you are tagged in by friends will show up right here."
+            />
+          )}
+        </section>
+      )}
+
+      {/* Hubbers Modal */}
+      <AdaptiveModal
+        open={hubbersModalOpen}
+        onClose={() => setHubbersModalOpen(false)}
+        title={`Hubbers (${hubbers.length})`}
+        subtitle="People connected with your Hi-Hubble universe"
+      >
+        <ul className="space-y-3">
+          {hubbers.map((member) => {
+            const isConnected = Boolean(followedAuthors[member.name]);
+            return (
+              <li key={member.id} className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Avatar src={member.avatar} name={member.name} size="sm" ring />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
+                      {member.name}
+                    </p>
+                    <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                      {member.handle} · {member.roleBadge}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant={isConnected ? 'secondary' : 'primary'}
+                  onClick={async () => {
+                    const nowConnected = await postService.toggleFollow(member.name);
+                    showToast(
+                      nowConnected
+                        ? `Connected with ${member.name}`
+                        : `Disconnected from ${member.name}`,
+                      'success'
+                    );
+                  }}
+                >
+                  {isConnected ? 'Connected' : 'Connect'}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </AdaptiveModal>
+
+      {/* Glowing Expo Settings Modal triggered from Profile top-left gear button */}
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onEditProfile={() => {
+          setSettingsOpen(false);
+          setEditProfileOpen(true);
+        }}
+        onEditCover={() => {
+          setSettingsOpen(false);
+          setEditCoverOpen(true);
+        }}
+      />
+
+      <EditProfileModal open={editProfileOpen} onClose={() => setEditProfileOpen(false)} />
+      <EditCoverModal open={editCoverOpen} onClose={() => setEditCoverOpen(false)} />
+      <CreateHubModal open={composerOpen} onClose={() => setComposerOpen(false)} initialMode="post" />
+    </div>
+  );
+}

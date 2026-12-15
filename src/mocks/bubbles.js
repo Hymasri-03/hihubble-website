@@ -1,0 +1,38 @@
+export const MOCK_BUBBLES = [
+  {
+    id: 'debate-club',
+    name: 'b/DebateClub',
+    iconName: 'flame',
+    color: '#6535EA',
+    members: '24.8K',
+    description: 'Structured debates on tech, culture, and daily hot takes.',
+    joinedByDefault: true,
+  },
+  {
+    id: 'hyderabad-local',
+    name: 'b/HyderabadLocal',
+    iconName: 'map-pin',
+    color: '#0EA5E9',
+    members: '18.2K',
+    description: 'Local recommendations, food spots, meetups, and city buzz.',
+    joinedByDefault: true,
+  },
+  {
+    id: 'indie-makers',
+    name: 'b/IndieMakers',
+    iconName: 'rocket',
+    color: '#10B981',
+    members: '14.5K',
+    description: 'Builders shipping apps, startups, and side projects.',
+    joinedByDefault: true,
+  },
+  {
+    id: 'creative-hub',
+    name: 'b/CreativeHub',
+    iconName: 'palette',
+    color: '#EC4899',
+    members: '11.9K',
+    description: 'Design critiques, motion, and visual storytelling.',
+    joinedByDefault: false,
+  },
+];
