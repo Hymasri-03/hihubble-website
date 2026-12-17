@@ -2,6 +2,8 @@ import { MOCK_MOODS, MOCK_SUGGESTED_USERS, MOCK_TRENDING_VIBES } from '@/mocks';
 import { useAppStore } from '@/store/useAppStore';
 import { simulateNetworkDelay } from '@/utils/delay';
 
+const pendingFollowOps = new Set();
+
 export const postService = {
   async getFeed(tab = 'for-you', moodId = 'trending') {
     await simulateNetworkDelay(320, 520);
@@ -37,7 +39,17 @@ export const postService = {
 
   async getSuggestedUsers() {
     await simulateNetworkDelay(300, 500);
-    return MOCK_SUGGESTED_USERS;
+    const { userDirectory = {} } = useAppStore.getState();
+    return MOCK_SUGGESTED_USERS.map((u) => {
+      const live = userDirectory[u.name];
+      return live
+        ? {
+            ...u,
+            hubbedCount: live.hubbedCount,
+            followersText: `${live.hubbedCount.toLocaleString()} Hubbers`,
+          }
+        : u;
+    });
   },
 
   async getTrendingVibes() {
@@ -52,27 +64,47 @@ export const postService = {
   },
 
   async toggleLike(postId) {
-    await simulateNetworkDelay(300, 420);
     useAppStore.getState().toggleLikePost(postId);
     return Boolean(useAppStore.getState().likedPosts[postId]);
   },
 
+  async likePostOnce(postId) {
+    const wasLiked = Boolean(useAppStore.getState().likedPosts[postId]);
+    if (!wasLiked) {
+      useAppStore.getState().likePostOnce(postId);
+    }
+    return !wasLiked;
+  },
+
+  async sharePost(postId) {
+    useAppStore.getState().incrementSharePost(postId);
+    const updated = useAppStore.getState().posts.find((p) => p.id === postId);
+    return updated?.sharesCount ?? 0;
+  },
+
   async toggleBuzz(postId) {
-    await simulateNetworkDelay(300, 420);
     useAppStore.getState().toggleBuzzPost(postId);
     return Boolean(useAppStore.getState().buzzedPosts[postId]);
   },
 
   async toggleBookmark(postId) {
-    await simulateNetworkDelay(300, 420);
     useAppStore.getState().toggleSavePost(postId);
     return Boolean(useAppStore.getState().savedPostIds[postId]);
   },
 
-  async toggleFollow(authorName) {
-    await simulateNetworkDelay(300, 420);
-    useAppStore.getState().toggleFollowAuthor(authorName);
-    return Boolean(useAppStore.getState().followedAuthors[authorName]);
+  async toggleFollow(authorName, userMeta = {}) {
+    const cleanName = typeof authorName === 'string' ? authorName.trim() : '';
+    if (!cleanName) return false;
+    if (pendingFollowOps.has(cleanName)) {
+      return Boolean(useAppStore.getState().followedAuthors?.[cleanName]);
+    }
+    pendingFollowOps.add(cleanName);
+    try {
+      useAppStore.getState().toggleFollowAuthor(cleanName, userMeta);
+      return Boolean(useAppStore.getState().followedAuthors?.[cleanName]);
+    } finally {
+      pendingFollowOps.delete(cleanName);
+    }
   },
 
   async addComment(postId, comment) {

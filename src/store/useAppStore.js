@@ -7,12 +7,15 @@ import {
   MOCK_ARCHIVED_ITEMS,
   MOCK_BUBBLES,
   MOCK_CHATS,
+  MOCK_HUBBERS,
+  MOCK_HUBBIES,
   MOCK_HUBCLIPS,
   MOCK_LIVE_HISTORY,
   MOCK_NOTIFICATIONS,
   MOCK_POSTS,
   MOCK_SONGS,
   MOCK_STORY_GROUPS,
+  MOCK_SUGGESTED_USERS,
   createDefaultScreenTimeData,
 } from '@/mocks';
 
@@ -53,6 +56,110 @@ const initialJoinedBubbles = {};
 MOCK_BUBBLES.forEach((b) => {
   initialJoinedBubbles[b.name] = b.joinedByDefault;
 });
+
+function parseCompactFollowersText(text, fallback = 120) {
+  if (typeof text === 'number' && Number.isFinite(text)) return Math.max(0, Math.floor(text));
+  if (typeof text !== 'string') return fallback;
+  const match = text.match(/([\d.]+)\s*([KkMm])?/);
+  if (!match) return fallback;
+  const num = parseFloat(match[1]);
+  if (!Number.isFinite(num)) return fallback;
+  const suffix = (match[2] || '').toUpperCase();
+  if (suffix === 'M') return Math.round(num * 1_000_000);
+  if (suffix === 'K') return Math.round(num * 1_000);
+  return Math.round(num);
+}
+
+function buildDefaultUserDirectory() {
+  const dir = {};
+
+  const upsert = (entry) => {
+    if (!entry?.name) return;
+    const key = entry.name.trim();
+    if (!key) return;
+    const prev = dir[key] || {};
+    dir[key] = {
+      id: prev.id || entry.id || `usr_${key.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+      name: key,
+      handle: prev.handle || entry.handle || `@${key.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
+      avatar: prev.avatar || entry.avatar || entry.authorAvatar || '',
+      isVerified: Boolean(prev.isVerified || entry.isVerified),
+      roleBadge: prev.roleBadge || entry.roleBadge || 'Hubber on Hi-Hubble',
+      joinedDate: prev.joinedDate || entry.joinedDate || 'Joined Sep 2026',
+      hubbedCount:
+        typeof prev.hubbedCount === 'number'
+          ? prev.hubbedCount
+          : typeof entry.hubbedCount === 'number'
+            ? entry.hubbedCount
+            : parseCompactFollowersText(entry.followersText, 240),
+      hubCount: typeof prev.hubCount === 'number' ? prev.hubCount : entry.hubCount ?? 42,
+    };
+  };
+
+  MOCK_SUGGESTED_USERS.forEach((u) => upsert(u));
+  MOCK_HUBBERS.forEach((u, idx) => upsert({ ...u, hubbedCount: 420 + idx * 85 }));
+  MOCK_HUBBIES.forEach((u, idx) => upsert({ ...u, hubbedCount: 380 + idx * 60 }));
+  MOCK_POSTS.forEach((p) =>
+    upsert({
+      id: `post_author_${p.authorName}`,
+      name: p.authorName,
+      handle: p.handle,
+      avatar: p.authorAvatar,
+    })
+  );
+  MOCK_HUBCLIPS.forEach((c) =>
+    upsert({
+      id: `clip_author_${c.author}`,
+      name: c.author,
+      handle: c.handle,
+      avatar: c.avatar,
+      isVerified: c.isVerified,
+    })
+  );
+
+  return dir;
+}
+
+const DEFAULT_USER_DIRECTORY = buildDefaultUserDirectory();
+const DEFAULT_HUBBED_BY_USERS = Array.from(
+  new Set(MOCK_HUBBERS.map((u) => u.name).filter(Boolean))
+);
+
+function normalizeFollowedMap(raw) {
+  const clean = {};
+  if (!raw || typeof raw !== 'object') return clean;
+  Object.entries(raw).forEach(([name, value]) => {
+    if (Boolean(value) && typeof name === 'string' && name.trim()) {
+      clean[name.trim()] = true;
+    }
+  });
+  return clean;
+}
+
+function mergeUserDirectory(persistedDir) {
+  const merged = { ...DEFAULT_USER_DIRECTORY };
+  if (persistedDir && typeof persistedDir === 'object') {
+    Object.entries(persistedDir).forEach(([name, record]) => {
+      if (!name || !record || typeof record !== 'object') return;
+      merged[name] = {
+        ...(merged[name] || {}),
+        ...record,
+        name,
+        hubbedCount: Math.max(
+          0,
+          Number.isFinite(record.hubbedCount)
+            ? record.hubbedCount
+            : merged[name]?.hubbedCount ?? 0
+        ),
+        hubCount: Math.max(
+          0,
+          Number.isFinite(record.hubCount) ? record.hubCount : merged[name]?.hubCount ?? 0
+        ),
+      };
+    });
+  }
+  return merged;
+}
 
 function mergePersistedState(persistedState, currentState) {
   if (!persistedState || typeof persistedState !== 'object') {
@@ -127,8 +234,12 @@ function mergePersistedState(persistedState, currentState) {
         : currentState.savedPostIds,
     followedAuthors:
       persistedState.followedAuthors && typeof persistedState.followedAuthors === 'object'
-        ? persistedState.followedAuthors
+        ? normalizeFollowedMap(persistedState.followedAuthors)
         : currentState.followedAuthors,
+    userDirectory: mergeUserDirectory(persistedState.userDirectory),
+    hubbedByUsers: Array.isArray(persistedState.hubbedByUsers)
+      ? Array.from(new Set(persistedState.hubbedByUsers.filter(Boolean)))
+      : currentState.hubbedByUsers,
     joinedBubbles:
       persistedState.joinedBubbles && typeof persistedState.joinedBubbles === 'object'
         ? persistedState.joinedBubbles
@@ -182,6 +293,8 @@ export const useAppStore = create(
         'Maya Patel': true,
         'Elena Rostova': true,
       },
+      userDirectory: DEFAULT_USER_DIRECTORY,
+      hubbedByUsers: DEFAULT_HUBBED_BY_USERS,
       blockedUsers: DEFAULT_BLOCKED_USERS,
       restrictedUsers: DEFAULT_RESTRICTED_USERS,
 
@@ -222,6 +335,24 @@ export const useAppStore = create(
           };
         }),
 
+      likePostOnce: (postId) =>
+        set((state) => {
+          if (state.likedPosts?.[postId]) return state;
+          return {
+            likedPosts: { ...(state.likedPosts || {}), [postId]: true },
+            posts: (state.posts || []).map((p) =>
+              p.id === postId ? { ...p, likesCount: (p.likesCount || 0) + 1 } : p
+            ),
+          };
+        }),
+
+      incrementSharePost: (postId) =>
+        set((state) => ({
+          posts: (state.posts || []).map((p) =>
+            p.id === postId ? { ...p, sharesCount: (p.sharesCount || 0) + 1 } : p
+          ),
+        })),
+
       toggleBuzzPost: (postId) =>
         set((state) => {
           const isBuzzed = Boolean(state.buzzedPosts?.[postId]);
@@ -251,13 +382,106 @@ export const useAppStore = create(
           };
         }),
 
-      toggleFollowAuthor: (authorName) =>
-        set((state) => ({
-          followedAuthors: {
-            ...(state.followedAuthors || {}),
-            [authorName]: !state.followedAuthors?.[authorName],
-          },
-        })),
+      hubUser: (authorName, userMeta = {}) =>
+        set((state) => {
+          const cleanName = typeof authorName === 'string' ? authorName.trim() : '';
+          if (!cleanName || cleanName === state.currentUser?.name) return state;
+          if (state.followedAuthors?.[cleanName]) return state;
+
+          const existing = state.userDirectory?.[cleanName] || {
+            id: userMeta.id || `usr_${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+            name: cleanName,
+            handle:
+              userMeta.handle || `@${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
+            avatar: userMeta.avatar || '',
+            isVerified: Boolean(userMeta.isVerified),
+            roleBadge: userMeta.roleBadge || 'Hubber on Hi-Hubble',
+            joinedDate: userMeta.joinedDate || 'Joined Sep 2026',
+            hubbedCount: 0,
+            hubCount: 0,
+          };
+
+          return {
+            followedAuthors: {
+              ...(state.followedAuthors || {}),
+              [cleanName]: true,
+            },
+            userDirectory: {
+              ...(state.userDirectory || {}),
+              [cleanName]: {
+                ...existing,
+                handle: existing.handle || userMeta.handle || existing.handle,
+                avatar: existing.avatar || userMeta.avatar || existing.avatar,
+                hubbedCount: Math.max(0, (existing.hubbedCount || 0) + 1),
+              },
+            },
+          };
+        }),
+
+      unhubUser: (authorName) =>
+        set((state) => {
+          const cleanName = typeof authorName === 'string' ? authorName.trim() : '';
+          if (!cleanName || !state.followedAuthors?.[cleanName]) return state;
+
+          const nextFollowed = { ...(state.followedAuthors || {}) };
+          delete nextFollowed[cleanName];
+
+          const existing = state.userDirectory?.[cleanName];
+          const nextDirectory = existing
+            ? {
+                ...(state.userDirectory || {}),
+                [cleanName]: {
+                  ...existing,
+                  hubbedCount: Math.max(0, (existing.hubbedCount || 0) - 1),
+                },
+              }
+            : state.userDirectory || {};
+
+          return {
+            followedAuthors: nextFollowed,
+            userDirectory: nextDirectory,
+          };
+        }),
+
+      toggleFollowAuthor: (authorName, userMeta = {}) =>
+        set((state) => {
+          const cleanName = typeof authorName === 'string' ? authorName.trim() : '';
+          if (!cleanName || cleanName === state.currentUser?.name) return state;
+
+          const wasFollowed = Boolean(state.followedAuthors?.[cleanName]);
+          const nextFollowed = { ...(state.followedAuthors || {}) };
+          if (wasFollowed) {
+            delete nextFollowed[cleanName];
+          } else {
+            nextFollowed[cleanName] = true;
+          }
+
+          const existing = state.userDirectory?.[cleanName] || {
+            id: userMeta.id || `usr_${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+            name: cleanName,
+            handle:
+              userMeta.handle || `@${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
+            avatar: userMeta.avatar || '',
+            isVerified: Boolean(userMeta.isVerified),
+            roleBadge: userMeta.roleBadge || 'Hubber on Hi-Hubble',
+            joinedDate: userMeta.joinedDate || 'Joined Sep 2026',
+            hubbedCount: 0,
+            hubCount: 0,
+          };
+
+          return {
+            followedAuthors: nextFollowed,
+            userDirectory: {
+              ...(state.userDirectory || {}),
+              [cleanName]: {
+                ...existing,
+                handle: existing.handle || userMeta.handle || existing.handle,
+                avatar: existing.avatar || userMeta.avatar || existing.avatar,
+                hubbedCount: Math.max(0, (existing.hubbedCount || 0) + (wasFollowed ? -1 : 1)),
+              },
+            },
+          };
+        }),
 
       addPostComment: (postId, comment) =>
         set((state) => ({
@@ -323,6 +547,17 @@ export const useAppStore = create(
             chat.id === chatId ? { ...chat, unreadCount: 0 } : chat
           ),
         })),
+
+      createGroupChat: (groupChat) =>
+        set((state) => {
+          const existing = state.chats || [];
+          if (!groupChat?.id || existing.some((c) => c.id === groupChat.id)) {
+            return state;
+          }
+          return {
+            chats: [groupChat, ...existing],
+          };
+        }),
 
       toggleJoinBubble: (communityName) =>
         set((state) => ({
@@ -447,6 +682,8 @@ export const useAppStore = create(
         buzzedPosts: state.buzzedPosts,
         savedPostIds: state.savedPostIds,
         followedAuthors: state.followedAuthors,
+        userDirectory: state.userDirectory,
+        hubbedByUsers: state.hubbedByUsers,
         blockedUsers: state.blockedUsers,
         restrictedUsers: state.restrictedUsers,
       }),

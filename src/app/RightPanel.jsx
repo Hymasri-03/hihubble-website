@@ -9,7 +9,9 @@ export function RightPanel() {
   const navigate = useNavigate();
   const showToast = useToastStore((s) => s.showToast);
 
-  const followedAuthors = useAppStore((s) => s.followedAuthors);
+  const followedAuthors = useAppStore((s) => s.followedAuthors || {});
+  const userDirectory = useAppStore((s) => s.userDirectory || {});
+  const session = useAppStore((s) => s.session);
 
   const [suggested, setSuggested] = useState([]);
   const [vibes, setVibes] = useState([]);
@@ -36,18 +38,30 @@ export function RightPanel() {
     };
   }, [showToast]);
 
-  const handleToggleFollow = async (name) => {
-    setPendingFollow((prev) => ({ ...prev, [name]: true }));
+  const handleToggleFollow = async (user) => {
+    if (!user?.name || pendingFollow[user.name]) return;
+    if (!session || session.isGuest) {
+      showToast('Guest mode is read-only', 'error', 'Sign in to Hub creators.');
+      return;
+    }
+    setPendingFollow((prev) => ({ ...prev, [user.name]: true }));
     try {
-      const isNowFollowing = await postService.toggleFollow(name);
+      const isNowFollowing = await postService.toggleFollow(user.name, {
+        id: user.id,
+        handle: user.handle,
+        avatar: user.avatar,
+        isVerified: user.isVerified,
+        roleBadge: user.roleBadge,
+        joinedDate: user.joinedDate,
+      });
       showToast(
-        isNowFollowing ? `Connected with ${name}` : `Disconnected from ${name}`,
+        isNowFollowing ? `Connected with ${user.name}` : `Disconnected from ${user.name}`,
         'success'
       );
     } catch {
       showToast('Could not update connection', 'error');
     } finally {
-      setPendingFollow((prev) => ({ ...prev, [name]: false }));
+      setPendingFollow((prev) => ({ ...prev, [user.name]: false }));
     }
   };
 
@@ -89,9 +103,14 @@ export function RightPanel() {
         <ul className="space-y-3">
           {suggested.map((user) => {
             const isConnected = Boolean(followedAuthors[user.name]);
+            const liveHubbedCount = userDirectory[user.name]?.hubbedCount;
+            const followersLabel =
+              typeof liveHubbedCount === 'number'
+                ? `${liveHubbedCount.toLocaleString()} Hubbers`
+                : user.followersText;
             return (
               <li key={user.id} className="flex items-center gap-2.5">
-                <Avatar src={user.avatar} name={user.name} size="sm" ring />
+                <Avatar src={user.avatar} name={user.name} size="sm" shape="rounded-square" ring />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1">
                     <span className="truncate text-sm font-semibold text-hubble-textPrimary dark:text-white">
@@ -105,14 +124,14 @@ export function RightPanel() {
                     )}
                   </div>
                   <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                    {user.followersText}
+                    {followersLabel}
                   </p>
                 </div>
                 <Button
                   size="sm"
                   variant={isConnected ? 'secondary' : 'primary'}
                   loading={Boolean(pendingFollow[user.name])}
-                  onClick={() => handleToggleFollow(user.name)}
+                  onClick={() => handleToggleFollow(user)}
                 >
                   {isConnected ? 'Connected' : 'Connect'}
                 </Button>

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
   Bookmark,
   Camera,
   CheckCheck,
+  Copy,
   Film,
   Heart,
   LogIn,
@@ -16,6 +17,7 @@ import {
   Search,
   Send,
   Settings,
+  Share2,
   ShieldCheck,
   Tag,
   User,
@@ -36,6 +38,7 @@ import {
 } from '@/services';
 import { useAppStore, useToastStore } from '@/store';
 import {
+  AdaptiveModal,
   Avatar,
   Badge,
   Button,
@@ -45,10 +48,38 @@ import {
   Switch,
 } from '@/components/ui';
 import { CreateHubModal } from '@/features/create/CreateHubModal';
+import { BuzzFeedView } from '@/features/buzz/BuzzFeedView';
 import { MusicBadge } from '@/features/music';
+import { ShareHubModal } from '@/features/share/ShareHubModal';
 import { StoriesBar } from '@/features/stories/StoriesBar';
 import { StoryViewerModal } from '@/features/stories/StoryViewerModal';
 import { formatCompactCount } from '@/utils/format';
+
+const FLOATING_HEARTS = [
+  { id: 'fh1', anim: 'animate-love-float-1', size: 'h-4 w-4', color: '#FF3B8A', delay: '0ms', offset: '-left-1 top-0' },
+  { id: 'fh2', anim: 'animate-love-float-2', size: 'h-3.5 w-3.5', color: '#FB7185', delay: '70ms', offset: 'right-0 top-1' },
+  { id: 'fh3', anim: 'animate-love-float-3', size: 'h-5 w-5', color: '#EF4444', delay: '35ms', offset: 'left-1 -top-1' },
+  { id: 'fh4', anim: 'animate-love-float-1', size: 'h-3 w-3', color: '#FF6BA9', delay: '130ms', offset: 'left-0 top-2' },
+  { id: 'fh5', anim: 'animate-love-float-2', size: 'h-4 w-4', color: '#F43F5E', delay: '165ms', offset: '-right-1 top-0' },
+];
+
+function FloatingLoveHearts({ large = false }) {
+  return (
+    <span className="pointer-events-none absolute inset-0 overflow-visible" aria-hidden="true">
+      {FLOATING_HEARTS.map((h) => (
+        <Heart
+          key={h.id}
+          className={`absolute ${h.offset} ${large ? 'h-6 w-6' : h.size} ${h.anim} drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]`}
+          style={{
+            color: h.color,
+            fill: h.color,
+            animationDelay: h.delay,
+          }}
+        />
+      ))}
+    </span>
+  );
+}
 
 const FEED_TABS = [
   { id: 'for-you', label: 'For you' },
@@ -156,12 +187,17 @@ export default function PhaseRouteView({ section }) {
   const buzzedPosts = useAppStore((s) => s.buzzedPosts);
   const savedPostIds = useAppStore((s) => s.savedPostIds);
   const joinedBubbles = useAppStore((s) => s.joinedBubbles);
-  const followedAuthors = useAppStore((s) => s.followedAuthors);
+  const followedAuthors = useAppStore((s) => s.followedAuthors || {});
+  const hubbedByUsers = useAppStore((s) => s.hubbedByUsers || []);
+  const storePosts = useAppStore((s) => s.posts || []);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [feedTab, setFeedTab] = useState('for-you');
+  const [tabTransitionDir, setTabTransitionDir] = useState('right');
   const [profileTab, setProfileTab] = useState('hubs');
+
+  const tabScrollPosRef = useRef({ 'for-you': 0, following: 0, buzz: 0 });
 
   const [posts, setPosts] = useState([]);
   const [storyGroups, setStoryGroups] = useState([]);
@@ -179,6 +215,14 @@ export default function PhaseRouteView({ section }) {
   const [notifications, setNotifications] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [liveHistory, setLiveHistory] = useState([]);
+  const [pendingFollow, setPendingFollow] = useState({});
+  const [heartBurst, setHeartBurst] = useState(null);
+  const [commentsPostId, setCommentsPostId] = useState(null);
+  const [commentDraft, setCommentDraft] = useState('');
+  const [sharePostId, setSharePostId] = useState(null);
+
+  const lastTapRef = useRef({ postId: null, time: 0 });
+  const heartTimerRef = useRef(null);
 
   const meta = SECTION_META[section] || SECTION_META.home;
   const Icon = meta.icon;
@@ -188,11 +232,7 @@ export default function PhaseRouteView({ section }) {
     setLoadError(null);
     try {
       if (section === 'home') {
-        const [feed, stories] = await Promise.all([
-          postService.getFeed(feedTab, 'trending'),
-          storyService.getStories(),
-        ]);
-        setPosts(feed);
+        const stories = await storyService.getStories();
         setStoryGroups(stories);
       } else if (section === 'search') {
         const feed = await postService.getFeed('for-you', 'trending');
@@ -236,11 +276,31 @@ export default function PhaseRouteView({ section }) {
     } finally {
       setLoading(false);
     }
-  }, [section, feedTab, showToast]);
+  }, [section, showToast]);
 
   useEffect(() => {
     loadSectionData();
   }, [loadSectionData, storePostsCount, storeStoriesCount]);
+
+  useEffect(() => {
+    if (section === 'home') {
+      if (feedTab === 'following') {
+        setPosts(
+          storePosts.filter((p) => Boolean(followedAuthors[p.authorName]) || p.isUserCreated)
+        );
+      } else if (feedTab === 'buzz') {
+        setPosts(storePosts.filter((p) => p.isTrendingBuzz));
+      } else {
+        setPosts(storePosts);
+      }
+    }
+  }, [section, feedTab, followedAuthors, storePosts]);
+
+  useEffect(() => {
+    return () => {
+      if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
+    };
+  }, []);
 
   const guardGuestWrite = () => {
     if (!session || session.isGuest) {
@@ -258,20 +318,66 @@ export default function PhaseRouteView({ section }) {
     return false;
   };
 
+  const handleSwitchFeedTab = (nextTabId) => {
+    if (nextTabId === feedTab) return;
+    // Save current tab's scroll position before switching
+    tabScrollPosRef.current[feedTab] = window.scrollY;
+
+    const currentIdx = FEED_TABS.findIndex((t) => t.id === feedTab);
+    const nextIdx = FEED_TABS.findIndex((t) => t.id === nextTabId);
+    setTabTransitionDir(nextIdx >= currentIdx ? 'right' : 'left');
+    setFeedTab(nextTabId);
+
+    // Restore previous scroll position for the target tab without flicker
+    const savedY = tabScrollPosRef.current[nextTabId] ?? 0;
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: savedY, behavior: 'instant' });
+    });
+  };
+
   const openComposer = (mode = 'post') => {
     setComposerMode(mode);
     setComposerOpen(true);
+  };
+
+  const triggerHeartBurst = (postId, source = 'doubletap') => {
+    if (heartTimerRef.current) clearTimeout(heartTimerRef.current);
+    setHeartBurst({ postId, source, key: Date.now() });
+    heartTimerRef.current = setTimeout(() => {
+      setHeartBurst(null);
+    }, 1150);
   };
 
   const handleLikePost = async (postId) => {
     if (guardGuestWrite()) return;
     try {
       const isLiked = await postService.toggleLike(postId);
-      const updated = await postService.getFeed(feedTab, 'trending');
-      setPosts(updated);
-      showToast(isLiked ? 'Liked Hub!' : 'Removed like', 'info');
+      if (isLiked) {
+        triggerHeartBurst(postId, 'button');
+      }
     } catch {
       showToast('Could not update like', 'error');
+    }
+  };
+
+  const handleDoubleTapLike = async (postId) => {
+    if (guardGuestWrite()) return;
+    triggerHeartBurst(postId, 'doubletap');
+    try {
+      await postService.likePostOnce(postId);
+    } catch {
+      showToast('Could not update like', 'error');
+    }
+  };
+
+  const handleMediaTouchEnd = (postId) => {
+    const now = Date.now();
+    const prev = lastTapRef.current;
+    if (prev.postId === postId && now - prev.time < 300) {
+      lastTapRef.current = { postId: null, time: 0 };
+      handleDoubleTapLike(postId);
+    } else {
+      lastTapRef.current = { postId, time: now };
     }
   };
 
@@ -279,8 +385,6 @@ export default function PhaseRouteView({ section }) {
     if (guardGuestWrite()) return;
     try {
       const isBuzzed = await postService.toggleBuzz(postId);
-      const updated = await postService.getFeed(feedTab, 'trending');
-      setPosts(updated);
       showToast(isBuzzed ? 'Buzzed this Hub ⚡' : 'Removed Buzz', 'success');
     } catch {
       showToast('Could not update Buzz', 'error');
@@ -290,12 +394,64 @@ export default function PhaseRouteView({ section }) {
   const handleSavePost = async (postId) => {
     if (guardGuestWrite()) return;
     try {
-      const isSaved = await postService.toggleBookmark(postId);
-      const updated = await postService.getFeed(feedTab, 'trending');
-      setPosts(updated);
-      showToast(isSaved ? 'Saved to your Hubs' : 'Removed from Saved', 'info');
+      await postService.toggleBookmark(postId);
     } catch {
       showToast('Could not update bookmark', 'error');
+    }
+  };
+
+  const handleAddComment = async (e) => {
+    e.preventDefault();
+    if (guardGuestWrite()) return;
+    if (!commentsPostId) return;
+    const text = commentDraft.trim();
+    if (!text) return;
+
+    const newComment = {
+      id: `pc_${Date.now()}`,
+      authorName: currentUser?.name || 'You',
+      authorHandle: currentUser?.handle || '@you',
+      authorAvatar: currentUser?.avatarUrl || '',
+      text,
+      timeAgo: 'Just now',
+      likes: 0,
+    };
+    setCommentDraft('');
+    try {
+      await postService.addComment(commentsPostId, newComment);
+      showToast('Comment posted', 'success');
+    } catch {
+      showToast('Could not post comment', 'error');
+    }
+  };
+
+  const handleConfirmShare = async (post, method = 'copy') => {
+    if (!post) return;
+    const shareUrl = `${window.location.origin}/?post=${post.id}`;
+    try {
+      if (method === 'native' && typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({
+          title: `${post.authorName} on HiHubble`,
+          text: post.caption || 'Check out this Hub on HiHubble!',
+          url: shareUrl,
+        });
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      }
+      await postService.sharePost(post.id);
+      setSharePostId(null);
+      showToast(
+        method === 'dm'
+          ? 'Link copied — paste in DMs to share!'
+          : 'Post link shared!',
+        'success'
+      );
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        await postService.sharePost(post.id);
+        setSharePostId(null);
+        showToast('Post shared!', 'success');
+      }
     }
   };
 
@@ -367,7 +523,7 @@ export default function PhaseRouteView({ section }) {
       {section === 'home' && !loading && !loadError && (
         <StoriesBar
           storyGroups={storyGroups}
-          onAddStory={() => openComposer('story')}
+          onAddStory={() => navigate('/share-hubbs')}
           onSelectGroup={(group) => setActiveStoryGroup(group)}
         />
       )}
@@ -386,26 +542,6 @@ export default function PhaseRouteView({ section }) {
               {meta.subtitle}
             </p>
           </div>
-
-          {section === 'home' && (
-            <div className="flex items-center gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                leftIcon={<Plus className="h-3.5 w-3.5" />}
-                onClick={() => openComposer('story')}
-              >
-                Add Story
-              </Button>
-              <Button
-                size="sm"
-                leftIcon={<Plus className="h-3.5 w-3.5" />}
-                onClick={() => openComposer('post')}
-              >
-                New Post
-              </Button>
-            </div>
-          )}
         </div>
 
         {/* Feed Tabs matching Expo FeedTabs.tsx */}
@@ -423,7 +559,7 @@ export default function PhaseRouteView({ section }) {
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
-                  onClick={() => setFeedTab(tab.id)}
+                  onClick={() => handleSwitchFeedTab(tab.id)}
                   className={`focus-ring flex-1 rounded-full py-2 text-xs font-bold transition-all ${
                     isSelected
                       ? 'bg-hubble-gradient text-white shadow-hubble-sm'
@@ -499,36 +635,62 @@ export default function PhaseRouteView({ section }) {
           onAction={loadSectionData}
         />
       ) : section === 'home' ? (
-        posts.length === 0 ? (
-          <EmptyState
-            icon={<Camera className="h-7 w-7" />}
-            title={
-              feedTab === 'following' ? 'Not following anyone yet.' : meta.emptyTitle
-            }
-            description={
-              feedTab === 'following'
-                ? 'Follow friends and creators to see their cosmic updates here!'
-                : meta.emptyDescription
-            }
-            actionLabel={feedTab === 'following' ? '+ Follow Hubbies' : meta.emptyCta}
-            onAction={() => {
-              if (feedTab === 'following') {
-                setFeedTab('for-you');
-              } else {
-                openComposer('post');
+        <div
+          key={`home-tab-${feedTab}`}
+          className={
+            tabTransitionDir === 'right'
+              ? 'animate-tab-slide-right'
+              : 'animate-tab-slide-left'
+          }
+        >
+          {feedTab === 'buzz' ? (
+            <BuzzFeedView
+              posts={posts}
+              likedPosts={likedPosts}
+              buzzedPosts={buzzedPosts}
+              savedPostIds={savedPostIds}
+              onLikePost={handleLikePost}
+              onBuzzPost={handleBuzzPost}
+              onSavePost={handleSavePost}
+              onOpenComments={(postId) => setCommentsPostId(postId)}
+              onOpenShare={(postId) => setSharePostId(postId)}
+            />
+          ) : posts.length === 0 ? (
+            <EmptyState
+              icon={<Camera className="h-7 w-7" />}
+              title={
+                feedTab === 'following' ? 'Not following anyone yet.' : meta.emptyTitle
               }
-            }}
-          />
-        ) : (
-          <div className="space-y-4">
-            {posts.map((post) => {
+              description={
+                feedTab === 'following'
+                  ? 'Follow friends and creators to see their cosmic updates here!'
+                  : meta.emptyDescription
+              }
+              actionLabel={feedTab === 'following' ? '+ Follow Hubbies' : meta.emptyCta}
+              onAction={() => {
+                if (feedTab === 'following') {
+                  handleSwitchFeedTab('for-you');
+                } else {
+                  openComposer('post');
+                }
+              }}
+            />
+          ) : (
+            <div className="space-y-4">
+              {posts.map((post) => {
               const isLiked = Boolean(likedPosts[post.id]);
               const isBuzzed = Boolean(buzzedPosts[post.id]);
               const isSaved = Boolean(savedPostIds[post.id]);
               return (
                 <article key={post.id} className="hubble-card overflow-hidden p-4 space-y-3">
                   <div className="flex items-center gap-3">
-                    <Avatar src={post.authorAvatar} name={post.authorName} size="md" ring />
+                    <Avatar
+                      src={post.authorAvatar}
+                      name={post.authorName}
+                      size="md"
+                      shape="rounded-square"
+                      ring
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
                         {post.authorName}
@@ -554,7 +716,11 @@ export default function PhaseRouteView({ section }) {
                   </p>
 
                   {post.isVideo && post.videoUrl ? (
-                    <div className="overflow-hidden rounded-2xl border border-hubble-purpleBorder/70 bg-cosmic-bg dark:border-cosmic-border">
+                    <div
+                      onDoubleClick={() => handleDoubleTapLike(post.id)}
+                      onTouchEnd={() => handleMediaTouchEnd(post.id)}
+                      className="relative overflow-hidden rounded-2xl border border-hubble-purpleBorder/70 bg-cosmic-bg select-none dark:border-cosmic-border"
+                    >
                       <video
                         src={post.videoUrl}
                         poster={post.mediaUri}
@@ -563,65 +729,239 @@ export default function PhaseRouteView({ section }) {
                         muted
                         className="max-h-96 w-full object-cover"
                       />
+
+                      {/* Double-Tap Love Hearts Animation */}
+                      {heartBurst?.postId === post.id && heartBurst.source === 'doubletap' && (
+                        <div
+                          key={heartBurst.key}
+                          className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+                        >
+                          <div className="relative flex h-20 w-20 items-center justify-center">
+                            <Heart className="animate-doubletap-heart h-20 w-20 fill-[#EF4444] text-[#EF4444] drop-shadow-[0_8px_24px_rgba(0,0,0,0.45)]" />
+                            <FloatingLoveHearts large />
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Vertical Right-Side Engagement Actions */}
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        className="absolute right-3 top-1/2 z-10 flex -translate-y-1/2 flex-col items-center gap-3.5"
+                      >
+                        <button
+                          type="button"
+                          aria-label={isLiked ? 'Unlike post' : 'Like post'}
+                          onClick={() => handleLikePost(post.id)}
+                          className="focus-ring relative flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                        >
+                          {heartBurst?.postId === post.id && (
+                            <FloatingLoveHearts key={`btn-${heartBurst.key}`} />
+                          )}
+                          <Heart
+                            className={
+                              isLiked
+                                ? `h-6 w-6 fill-[#EF4444] text-[#EF4444] ${
+                                    heartBurst?.postId === post.id ? 'animate-heart-pop' : ''
+                                  }`
+                                : 'h-6 w-6 text-white'
+                            }
+                            strokeWidth={2}
+                          />
+                          <span className="text-[11px] font-bold leading-none text-white">
+                            {formatCompactCount(post.likesCount || 0)}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label="Open comments"
+                          onClick={() => setCommentsPostId(post.id)}
+                          className="focus-ring flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                        >
+                          <MessageCircle className="h-6 w-6 text-white" strokeWidth={2} />
+                          <span className="text-[11px] font-bold leading-none text-white">
+                            {formatCompactCount(post.commentsCount || 0)}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label="Share post"
+                          onClick={() => setSharePostId(post.id)}
+                          className="focus-ring flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                        >
+                          <Send className="h-6 w-6 text-white" strokeWidth={2} />
+                          <span className="text-[11px] font-bold leading-none text-white">
+                            {formatCompactCount(post.sharesCount || 0)}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label={isSaved ? 'Remove bookmark' : 'Bookmark post'}
+                          onClick={() => handleSavePost(post.id)}
+                          className="focus-ring flex flex-col items-center rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                        >
+                          <Bookmark
+                            className={
+                              isSaved
+                                ? 'h-6 w-6 fill-white text-white'
+                                : 'h-6 w-6 text-white'
+                            }
+                            strokeWidth={2}
+                          />
+                        </button>
+                      </div>
+                    </div>
+                  ) : post.mediaUri ? (
+                    <div
+                      onDoubleClick={() => handleDoubleTapLike(post.id)}
+                      onTouchEnd={() => handleMediaTouchEnd(post.id)}
+                      className="relative overflow-hidden rounded-2xl border border-hubble-purpleBorder/70 select-none dark:border-cosmic-border"
+                    >
+                      <img
+                        src={post.mediaUri}
+                        alt={post.caption}
+                        loading="lazy"
+                        className="max-h-80 w-full object-cover"
+                      />
+
+                      {/* Double-Tap Love Hearts Animation */}
+                      {heartBurst?.postId === post.id && heartBurst.source === 'doubletap' && (
+                        <div
+                          key={heartBurst.key}
+                          className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+                        >
+                          <div className="relative flex h-20 w-20 items-center justify-center">
+                            <Heart className="animate-doubletap-heart h-20 w-20 fill-[#EF4444] text-[#EF4444] drop-shadow-[0_8px_24px_rgba(0,0,0,0.45)]" />
+                            <FloatingLoveHearts large />
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Vertical Right-Side Engagement Actions */}
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        className="absolute right-3 top-1/2 z-10 flex -translate-y-1/2 flex-col items-center gap-3.5"
+                      >
+                        <button
+                          type="button"
+                          aria-label={isLiked ? 'Unlike post' : 'Like post'}
+                          onClick={() => handleLikePost(post.id)}
+                          className="focus-ring relative flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                        >
+                          {heartBurst?.postId === post.id && (
+                            <FloatingLoveHearts key={`btn-${heartBurst.key}`} />
+                          )}
+                          <Heart
+                            className={
+                              isLiked
+                                ? `h-6 w-6 fill-[#EF4444] text-[#EF4444] ${
+                                    heartBurst?.postId === post.id ? 'animate-heart-pop' : ''
+                                  }`
+                                : 'h-6 w-6 text-white'
+                            }
+                            strokeWidth={2}
+                          />
+                          <span className="text-[11px] font-bold leading-none text-white">
+                            {formatCompactCount(post.likesCount || 0)}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label="Open comments"
+                          onClick={() => setCommentsPostId(post.id)}
+                          className="focus-ring flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                        >
+                          <MessageCircle className="h-6 w-6 text-white" strokeWidth={2} />
+                          <span className="text-[11px] font-bold leading-none text-white">
+                            {formatCompactCount(post.commentsCount || 0)}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label="Share post"
+                          onClick={() => setSharePostId(post.id)}
+                          className="focus-ring flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                        >
+                          <Send className="h-6 w-6 text-white" strokeWidth={2} />
+                          <span className="text-[11px] font-bold leading-none text-white">
+                            {formatCompactCount(post.sharesCount || 0)}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label={isSaved ? 'Remove bookmark' : 'Bookmark post'}
+                          onClick={() => handleSavePost(post.id)}
+                          className="focus-ring flex flex-col items-center rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                        >
+                          <Bookmark
+                            className={
+                              isSaved
+                                ? 'h-6 w-6 fill-white text-white'
+                                : 'h-6 w-6 text-white'
+                            }
+                            strokeWidth={2}
+                          />
+                        </button>
+                      </div>
                     </div>
                   ) : (
-                    post.mediaUri && (
-                      <div className="overflow-hidden rounded-2xl border border-hubble-purpleBorder/70 dark:border-cosmic-border">
-                        <img
-                          src={post.mediaUri}
-                          alt={post.caption}
-                          loading="lazy"
-                          className="max-h-80 w-full object-cover"
-                        />
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant={isLiked ? 'primary' : 'ghost'}
+                          leftIcon={
+                            <Heart
+                              className={isLiked ? 'h-3.5 w-3.5 fill-current' : 'h-3.5 w-3.5'}
+                            />
+                          }
+                          onClick={() => handleLikePost(post.id)}
+                        >
+                          {formatCompactCount(post.likesCount || 0)}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          leftIcon={<MessageCircle className="h-3.5 w-3.5" />}
+                          onClick={() => setCommentsPostId(post.id)}
+                        >
+                          {formatCompactCount(post.commentsCount || 0)}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          leftIcon={<Send className="h-3.5 w-3.5" />}
+                          onClick={() => setSharePostId(post.id)}
+                        >
+                          {formatCompactCount(post.sharesCount || 0)}
+                        </Button>
                       </div>
-                    )
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <div className="flex items-center gap-2">
                       <Button
                         size="sm"
-                        variant={isLiked ? 'primary' : 'ghost'}
+                        variant={isSaved ? 'secondary' : 'ghost'}
+                        aria-label={isSaved ? 'Remove bookmark' : 'Bookmark Hub'}
                         leftIcon={
-                          <Heart
-                            className={isLiked ? 'h-3.5 w-3.5 fill-current' : 'h-3.5 w-3.5'}
+                          <Bookmark
+                            className={isSaved ? 'h-3.5 w-3.5 fill-current' : 'h-3.5 w-3.5'}
                           />
                         }
-                        onClick={() => handleLikePost(post.id)}
-                      >
-                        {formatCompactCount(post.likesCount)}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant={isBuzzed ? 'secondary' : 'ghost'}
-                        leftIcon={<Zap className="h-3.5 w-3.5" />}
-                        onClick={() => handleBuzzPost(post.id)}
-                      >
-                        {formatCompactCount(post.buzzesCount)}
-                      </Button>
-                      <span className="px-2 text-xs font-semibold text-hubble-textMuted dark:text-cosmic-muted">
-                        {formatCompactCount(post.commentsCount)} Comments
-                      </span>
+                        onClick={() => handleSavePost(post.id)}
+                      />
                     </div>
-                    <Button
-                      size="sm"
-                      variant={isSaved ? 'secondary' : 'ghost'}
-                      aria-label={isSaved ? 'Remove bookmark' : 'Bookmark Hub'}
-                      leftIcon={
-                        <Bookmark
-                          className={isSaved ? 'h-3.5 w-3.5 fill-current' : 'h-3.5 w-3.5'}
-                        />
-                      }
-                      onClick={() => handleSavePost(post.id)}
-                    >
-                      {formatCompactCount(post.bookmarksCount)}
-                    </Button>
-                  </div>
+                  )}
                 </article>
               );
             })}
-          </div>
-        )
+            </div>
+          )}
+        </div>
       ) : section === 'hubbing' ? (
         !activeClip ? (
           <EmptyState
@@ -635,7 +975,13 @@ export default function PhaseRouteView({ section }) {
           <section className="hubble-card overflow-hidden p-4 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <Avatar src={activeClip.avatar} name={activeClip.author} size="sm" ring />
+                <Avatar
+                  src={activeClip.avatar}
+                  name={activeClip.author}
+                  size="sm"
+                  shape="rounded-square"
+                  ring
+                />
                 <div>
                   <p className="text-sm font-bold text-hubble-textPrimary dark:text-white">
                     {activeClip.author}
@@ -649,15 +995,26 @@ export default function PhaseRouteView({ section }) {
                 <Button
                   size="sm"
                   variant={followedAuthors[activeClip.author] ? 'secondary' : 'primary'}
+                  loading={Boolean(pendingFollow[activeClip.author])}
                   onClick={async () => {
                     if (guardGuestWrite()) return;
-                    const nowFollowing = await postService.toggleFollow(activeClip.author);
-                    showToast(
-                      nowFollowing
-                        ? `Connected with ${activeClip.author}`
-                        : `Disconnected from ${activeClip.author}`,
-                      'success'
-                    );
+                    if (pendingFollow[activeClip.author]) return;
+                    setPendingFollow((prev) => ({ ...prev, [activeClip.author]: true }));
+                    try {
+                      const nowFollowing = await postService.toggleFollow(activeClip.author, {
+                        handle: activeClip.handle,
+                        avatar: activeClip.avatar,
+                        isVerified: activeClip.isVerified,
+                      });
+                      showToast(
+                        nowFollowing
+                          ? `Connected with ${activeClip.author}`
+                          : `Disconnected from ${activeClip.author}`,
+                        'success'
+                      );
+                    } finally {
+                      setPendingFollow((prev) => ({ ...prev, [activeClip.author]: false }));
+                    }
                   }}
                 >
                   {followedAuthors[activeClip.author] ? 'Connected' : 'Connect'}
@@ -893,6 +1250,7 @@ export default function PhaseRouteView({ section }) {
                     src={item.avatar}
                     name={item.displayName}
                     size="sm"
+                    shape="rounded-square"
                     ring={item.isUnread}
                   />
                   <div className="min-w-0 flex-1 text-sm">
@@ -936,7 +1294,13 @@ export default function PhaseRouteView({ section }) {
               {filteredSearchPosts.map((post) => (
                 <article key={post.id} className="hubble-card p-4 space-y-2.5">
                   <div className="flex items-center gap-2.5">
-                    <Avatar src={post.authorAvatar} name={post.authorName} size="sm" ring />
+                    <Avatar
+                      src={post.authorAvatar}
+                      name={post.authorName}
+                      size="sm"
+                      shape="rounded-square"
+                      ring
+                    />
                     <div>
                       <p className="text-sm font-bold text-hubble-textPrimary dark:text-white">
                         {post.authorName}
@@ -963,7 +1327,13 @@ export default function PhaseRouteView({ section }) {
             <div className="h-28 bg-hubble-brand-gradient" />
             <div className="px-5 pb-5">
               <div className="-mt-10 flex items-end justify-between">
-                <Avatar src={currentUser.avatarUrl} name={currentUser.name} size="xl" ring />
+                <Avatar
+                  src={currentUser.avatarUrl}
+                  name={currentUser.name}
+                  size="xl"
+                  shape="rounded-square"
+                  ring
+                />
                 <Badge variant="purple">{currentUser.roleBadge}</Badge>
               </div>
               <h2 className="mt-3 font-display text-xl font-bold text-hubble-textPrimary dark:text-white">
@@ -984,7 +1354,7 @@ export default function PhaseRouteView({ section }) {
                 </div>
                 <div>
                   <p className="font-display text-lg font-bold text-hubble-textPrimary dark:text-white">
-                    8
+                    {hubbedByUsers.length}
                   </p>
                   <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">Hubbers</p>
                 </div>
@@ -1211,9 +1581,11 @@ export default function PhaseRouteView({ section }) {
         </section>
       )}
 
-      {/* Story Viewer Modal (with interactive Music Sticker) */}
+      {/* Story Viewer Modal (with interactive Music Sticker & auto next-user playback) */}
       <StoryViewerModal
         group={activeStoryGroup}
+        groups={storyGroups}
+        onSelectGroup={(nextGroup) => setActiveStoryGroup(nextGroup)}
         onClose={() => setActiveStoryGroup(null)}
       />
 
@@ -1222,6 +1594,74 @@ export default function PhaseRouteView({ section }) {
         open={composerOpen}
         onClose={() => setComposerOpen(false)}
         initialMode={composerMode}
+      />
+
+      {/* Post Comments Modal */}
+      {(() => {
+        const activeCommentsPost = storePosts.find((p) => p.id === commentsPostId) || null;
+        return (
+          <AdaptiveModal
+            open={Boolean(activeCommentsPost)}
+            onClose={() => {
+              setCommentsPostId(null);
+              setCommentDraft('');
+            }}
+            title={`Comments (${formatCompactCount(activeCommentsPost?.commentsCount || 0)})`}
+            subtitle={activeCommentsPost ? `${activeCommentsPost.authorName} · ${activeCommentsPost.handle}` : ''}
+          >
+            <div className="space-y-4">
+              <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+                {!activeCommentsPost?.comments?.length ? (
+                  <p className="py-6 text-center text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                    No comments yet. Be the first to share your thoughts!
+                  </p>
+                ) : (
+                  activeCommentsPost.comments.map((c) => (
+                    <div key={c.id} className="flex items-start gap-2.5">
+                      <Avatar
+                        src={c.authorAvatar}
+                        name={c.authorName || 'User'}
+                        size="xs"
+                        shape="rounded-square"
+                      />
+                      <div className="min-w-0 flex-1 rounded-2xl bg-hubble-purpleBg/70 px-3 py-2 dark:bg-cosmic-elevated">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-bold text-hubble-textPrimary dark:text-white">
+                            {c.authorName}
+                          </span>
+                          <span className="shrink-0 text-[10px] text-hubble-textMuted dark:text-cosmic-muted">
+                            {c.timeAgo}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-hubble-textBody dark:text-cosmic-muted">
+                          {c.text}
+                        </p>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <form onSubmit={handleAddComment} className="flex items-center gap-2 pt-1">
+                <Input
+                  value={commentDraft}
+                  onChange={(e) => setCommentDraft(e.target.value)}
+                  placeholder="Write a comment..."
+                  aria-label="Write a comment"
+                />
+                <Button type="submit" size="sm" leftIcon={<Send className="h-3.5 w-3.5" />}>
+                  Post
+                </Button>
+              </form>
+            </div>
+          </AdaptiveModal>
+        );
+      })()}
+
+      {/* Share Hub Bottom-Sheet Modal */}
+      <ShareHubModal
+        post={storePosts.find((p) => p.id === sharePostId) || null}
+        onClose={() => setSharePostId(null)}
       />
     </div>
   );

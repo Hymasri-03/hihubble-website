@@ -1,6 +1,27 @@
-import { MOCK_HUBBERS, MOCK_HUBBIES } from '@/mocks';
 import { useAppStore } from '@/store/useAppStore';
 import { simulateNetworkDelay } from '@/utils/delay';
+
+function resolveUserRecord(name, userDirectory, followedAuthors) {
+  const existing = userDirectory?.[name];
+  if (existing) {
+    return {
+      ...existing,
+      isFollowing: Boolean(followedAuthors?.[name]),
+    };
+  }
+  return {
+    id: `usr_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+    name,
+    handle: `@${name.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
+    avatar: '',
+    isVerified: false,
+    roleBadge: 'Hubber on Hi-Hubble',
+    joinedDate: 'Joined Sep 2026',
+    hubbedCount: 0,
+    hubCount: 0,
+    isFollowing: Boolean(followedAuthors?.[name]),
+  };
+}
 
 export const profileService = {
   async getProfile() {
@@ -15,13 +36,17 @@ export const profileService = {
   },
 
   async getHubbers() {
-    await simulateNetworkDelay(300, 480);
-    return MOCK_HUBBERS;
+    const { hubbedByUsers = [], userDirectory = {}, followedAuthors = {} } = useAppStore.getState();
+    return Array.from(new Set(hubbedByUsers)).map((name) =>
+      resolveUserRecord(name, userDirectory, followedAuthors)
+    );
   },
 
   async getHubbies() {
-    await simulateNetworkDelay(300, 480);
-    return MOCK_HUBBIES;
+    const { followedAuthors = {}, userDirectory = {} } = useAppStore.getState();
+    return Object.keys(followedAuthors)
+      .filter((name) => Boolean(followedAuthors[name]))
+      .map((name) => resolveUserRecord(name, userDirectory, followedAuthors));
   },
 
   async getLiveHistory() {
