@@ -6,6 +6,7 @@ import {
   MOCK_ACTIVITY_HISTORY,
   MOCK_ARCHIVED_ITEMS,
   MOCK_BUBBLES,
+  MOCK_BUBBLE_POSTS,
   MOCK_CHATS,
   MOCK_HUBBERS,
   MOCK_HUBBIES,
@@ -195,6 +196,18 @@ function mergePersistedState(persistedState, currentState) {
       Array.isArray(persistedState.bubbles) && persistedState.bubbles.length > 0
         ? persistedState.bubbles
         : currentState.bubbles,
+    bubblePosts:
+      Array.isArray(persistedState.bubblePosts) && persistedState.bubblePosts.length > 0
+        ? persistedState.bubblePosts
+        : currentState.bubblePosts,
+    bubblePostVotes:
+      persistedState.bubblePostVotes && typeof persistedState.bubblePostVotes === 'object'
+        ? persistedState.bubblePostVotes
+        : currentState.bubblePostVotes,
+    bubbleDebateVotes:
+      persistedState.bubbleDebateVotes && typeof persistedState.bubbleDebateVotes === 'object'
+        ? persistedState.bubbleDebateVotes
+        : currentState.bubbleDebateVotes,
     notifications: Array.isArray(persistedState.notifications)
       ? persistedState.notifications
       : currentState.notifications,
@@ -277,6 +290,9 @@ export const useAppStore = create(
       hubclips: MOCK_HUBCLIPS,
       chats: MOCK_CHATS,
       bubbles: MOCK_BUBBLES,
+      bubblePosts: MOCK_BUBBLE_POSTS,
+      bubblePostVotes: {},
+      bubbleDebateVotes: {},
       joinedBubbles: initialJoinedBubbles,
       notifications: MOCK_NOTIFICATIONS,
       taggedPeople: DEFAULT_TAGGED_PEOPLE,
@@ -573,6 +589,61 @@ export const useAppStore = create(
           joinedBubbles: { ...(state.joinedBubbles || {}), [community.name]: true },
         })),
 
+      voteBubblePost: (postId, direction) =>
+        set((state) => {
+          const prevVote = state.bubblePostVotes?.[postId] || null;
+          const nextVote = prevVote === direction ? null : direction;
+          const updatedPosts = (state.bubblePosts || []).map((post) => {
+            if (post.id !== postId) return post;
+            let upvotes = post.upvotes || 0;
+            let downvotes = post.downvotes || 0;
+            if (prevVote === 'up') upvotes = Math.max(0, upvotes - 1);
+            if (prevVote === 'down') downvotes = Math.max(0, downvotes - 1);
+            if (nextVote === 'up') upvotes += 1;
+            if (nextVote === 'down') downvotes += 1;
+            return { ...post, upvotes, downvotes };
+          });
+          return {
+            bubblePosts: updatedPosts,
+            bubblePostVotes: {
+              ...(state.bubblePostVotes || {}),
+              [postId]: nextVote,
+            },
+          };
+        }),
+
+      voteBubbleDebate: (postId, side) =>
+        set((state) => {
+          const prevSide = state.bubbleDebateVotes?.[postId] || null;
+          const nextSide = prevSide === side ? null : side;
+          const updatedPosts = (state.bubblePosts || []).map((post) => {
+            if (post.id !== postId) return post;
+            let forVotes = post.forVotes || 0;
+            let againstVotes = post.againstVotes || 0;
+            if (prevSide === 'for') forVotes = Math.max(0, forVotes - 1);
+            if (prevSide === 'against') againstVotes = Math.max(0, againstVotes - 1);
+            if (nextSide === 'for') forVotes += 1;
+            if (nextSide === 'against') againstVotes += 1;
+            return { ...post, forVotes, againstVotes };
+          });
+          return {
+            bubblePosts: updatedPosts,
+            bubbleDebateVotes: {
+              ...(state.bubbleDebateVotes || {}),
+              [postId]: nextSide,
+            },
+          };
+        }),
+
+      addBubblePostComment: (postId, comment) =>
+        set((state) => ({
+          bubblePosts: (state.bubblePosts || []).map((post) =>
+            post.id === postId
+              ? { ...post, comments: [...(post.comments || []), comment] }
+              : post
+          ),
+        })),
+
       markAllNotificationsRead: () =>
         set((state) => ({
           notifications: (state.notifications || []).map((n) => ({ ...n, isUnread: false })),
@@ -671,6 +742,9 @@ export const useAppStore = create(
         viewedStoryIds: state.viewedStoryIds,
         chats: state.chats,
         bubbles: state.bubbles,
+        bubblePosts: state.bubblePosts,
+        bubblePostVotes: state.bubblePostVotes,
+        bubbleDebateVotes: state.bubbleDebateVotes,
         joinedBubbles: state.joinedBubbles,
         notifications: state.notifications,
         taggedPeople: state.taggedPeople,

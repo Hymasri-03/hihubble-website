@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Bell,
   Bookmark,
   Camera,
   CheckCheck,
+  CheckCircle2,
+  ChevronRight,
   Copy,
   Film,
   Heart,
@@ -171,6 +173,7 @@ const SECTION_META = {
 
 export default function PhaseRouteView({ section }) {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const showToast = useToastStore((s) => s.showToast);
 
   const themeMode = useAppStore((s) => s.themeMode);
@@ -179,6 +182,7 @@ export default function PhaseRouteView({ section }) {
   const updateSettings = useAppStore((s) => s.updateSettings);
   const session = useAppStore((s) => s.session);
   const currentUser = useAppStore((s) => s.currentUser);
+  const userDirectory = useAppStore((s) => s.userDirectory || {});
   const storePostsCount = useAppStore((s) => (s.posts || []).length);
   const storeStoriesCount = useAppStore((s) =>
     (s.storyGroups || []).reduce((acc, g) => acc + (g?.stories?.length || 0), 0)
@@ -213,7 +217,9 @@ export default function PhaseRouteView({ section }) {
   const [activeChatId, setActiveChatId] = useState(null);
   const [chatDraft, setChatDraft] = useState('');
   const [notifications, setNotifications] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() =>
+    section === 'search' ? searchParams.get('q') || '' : ''
+  );
   const [liveHistory, setLiveHistory] = useState([]);
   const [pendingFollow, setPendingFollow] = useState({});
   const [heartBurst, setHeartBurst] = useState(null);
@@ -277,6 +283,24 @@ export default function PhaseRouteView({ section }) {
       setLoading(false);
     }
   }, [section, showToast]);
+
+  useEffect(() => {
+    if (section === 'search') {
+      const paramQ = searchParams.get('q') || '';
+      setSearchQuery((prev) => (prev === paramQ ? prev : paramQ));
+    }
+  }, [section, searchParams]);
+
+  const handleSearchQueryChange = (nextVal) => {
+    setSearchQuery(nextVal);
+    if (section === 'search') {
+      if (nextVal.trim()) {
+        setSearchParams({ q: nextVal }, { replace: true });
+      } else {
+        setSearchParams({}, { replace: true });
+      }
+    }
+  };
 
   useEffect(() => {
     loadSectionData();
@@ -507,15 +531,44 @@ export default function PhaseRouteView({ section }) {
   const savedPostsList = posts.filter((p) => Boolean(savedPostIds[p.id]));
   const userCreatedHubs = posts.filter((p) => p.isUserCreated);
 
-  const filteredSearchPosts = searchQuery.trim()
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+
+  const filteredSearchAccounts = Object.values(userDirectory).filter((u) => {
+    if (!u?.id || !u?.name) return false;
+    if (!normalizedSearch) return true;
+    const cleanQ = normalizedSearch.replace(/^@/, '');
+    return (
+      u.name.toLowerCase().includes(normalizedSearch) ||
+      (u.handle || '').toLowerCase().includes(normalizedSearch) ||
+      (u.handle || '').replace(/^@/, '').toLowerCase().includes(cleanQ) ||
+      (u.id || '').toLowerCase().includes(normalizedSearch)
+    );
+  });
+
+  const filteredSearchPosts = normalizedSearch
     ? posts.filter(
         (p) =>
-          (p.caption || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (p.authorName || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (p.handle || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (p.tags || []).some((t) => t.toLowerCase().includes(searchQuery.toLowerCase()))
+          (p.caption || '').toLowerCase().includes(normalizedSearch) ||
+          (p.authorName || '').toLowerCase().includes(normalizedSearch) ||
+          (p.handle || '').toLowerCase().includes(normalizedSearch) ||
+          (p.tags || []).some((t) => t.toLowerCase().includes(normalizedSearch))
       )
     : posts;
+
+  const resolveAuthorProfileId = (authorName, handle, postObj = null) => {
+    if (postObj?.authorId) return postObj.authorId;
+    if (postObj?.isUserCreated && currentUser?.id) return currentUser.id;
+    const byName = userDirectory[authorName];
+    if (byName?.id) return byName.id;
+    const cleanHandle = (handle || '').replace(/^@/, '').toLowerCase();
+    if (cleanHandle) {
+      const byHandle = Object.values(userDirectory).find(
+        (u) => (u?.handle || '').replace(/^@/, '').toLowerCase() === cleanHandle
+      );
+      if (byHandle?.id) return byHandle.id;
+    }
+    return authorName;
+  };
 
   return (
     <div className="space-y-4">
@@ -681,23 +734,46 @@ export default function PhaseRouteView({ section }) {
               const isLiked = Boolean(likedPosts[post.id]);
               const isBuzzed = Boolean(buzzedPosts[post.id]);
               const isSaved = Boolean(savedPostIds[post.id]);
+              const authorProfileId = resolveAuthorProfileId(post.authorName, post.handle, post);
+              const handleOpenAuthorProfile = (e) => {
+                e.stopPropagation();
+                navigate(`/profile/${encodeURIComponent(authorProfileId)}`);
+              };
               return (
                 <article key={post.id} className="hubble-card overflow-hidden p-4 space-y-3">
                   <div className="flex items-center gap-3">
-                    <Avatar
-                      src={post.authorAvatar}
-                      name={post.authorName}
-                      size="md"
-                      shape="rounded-square"
-                      ring
-                    />
+                    <button
+                      type="button"
+                      onClick={handleOpenAuthorProfile}
+                      aria-label={`View ${post.authorName}'s profile`}
+                      className="focus-ring shrink-0 rounded-2xl transition-transform hover:scale-[1.03]"
+                    >
+                      <Avatar
+                        src={post.authorAvatar}
+                        name={post.authorName}
+                        size="md"
+                        shape="rounded-square"
+                        ring
+                      />
+                    </button>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
+                      <button
+                        type="button"
+                        onClick={handleOpenAuthorProfile}
+                        className="focus-ring block max-w-full truncate rounded text-left text-sm font-bold text-hubble-textPrimary hover:text-hubble-primary hover:underline dark:text-white dark:hover:text-cosmic-accent"
+                      >
                         {post.authorName}
-                      </p>
-                      <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                        {post.handle} · {post.timeAgo}
-                      </p>
+                      </button>
+                      <div className="flex items-center gap-1 truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                        <button
+                          type="button"
+                          onClick={handleOpenAuthorProfile}
+                          className="focus-ring truncate rounded hover:text-hubble-primary hover:underline dark:hover:text-cosmic-accent"
+                        >
+                          {post.handle}
+                        </button>
+                        <span className="shrink-0">· {post.timeAgo}</span>
+                      </div>
                     </div>
                     {post.isTrendingBuzz && <Badge variant="pink">Trending Buzz</Badge>}
                   </div>
@@ -1275,49 +1351,114 @@ export default function PhaseRouteView({ section }) {
           <div className="hubble-card p-4">
             <Input
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search creators, #tags, or Hubs..."
+              onChange={(e) => handleSearchQueryChange(e.target.value)}
+              placeholder="Search creators, usernames, user IDs, #tags, or Hubs..."
               leftIcon={<Search className="h-4 w-4" />}
               aria-label="Search HiHubble"
             />
           </div>
-          {filteredSearchPosts.length === 0 ? (
+          {filteredSearchAccounts.length === 0 && filteredSearchPosts.length === 0 ? (
             <EmptyState
               icon={<Search className="h-7 w-7" />}
               title={meta.emptyTitle}
               description={meta.emptyDescription}
               actionLabel="Clear Search"
-              onAction={() => setSearchQuery('')}
+              onAction={() => handleSearchQueryChange('')}
             />
           ) : (
-            <div className="space-y-3">
-              {filteredSearchPosts.map((post) => (
-                <article key={post.id} className="hubble-card p-4 space-y-2.5">
-                  <div className="flex items-center gap-2.5">
-                    <Avatar
-                      src={post.authorAvatar}
-                      name={post.authorName}
-                      size="sm"
-                      shape="rounded-square"
-                      ring
-                    />
-                    <div>
-                      <p className="text-sm font-bold text-hubble-textPrimary dark:text-white">
-                        {post.authorName}
-                      </p>
-                      <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                        {post.handle}
-                      </p>
-                    </div>
+            <div className="space-y-4">
+              {/* Matching Accounts (clickable -> /profile/:userId) */}
+              {filteredSearchAccounts.length > 0 && (
+                <section aria-label="Matching accounts" className="hubble-card p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-display text-sm font-bold text-hubble-textPrimary dark:text-white">
+                      Accounts ({filteredSearchAccounts.length})
+                    </h2>
                   </div>
-                  {post.music && (
-                    <MusicBadge variant="post" contextId={`search-${post.id}`} music={post.music} />
-                  )}
-                  <p className="text-sm text-hubble-textBody dark:text-cosmic-muted">
-                    {post.caption}
-                  </p>
-                </article>
-              ))}
+                  <ul className="divide-y divide-hubble-purpleBorder/60 dark:divide-cosmic-border">
+                    {filteredSearchAccounts.map((account) => (
+                      <li key={account.id}>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/profile/${encodeURIComponent(account.id)}`)}
+                          className="focus-ring group flex w-full items-center gap-3 rounded-2xl px-2 py-2.5 text-left transition-colors hover:bg-hubble-purpleBg/70 dark:hover:bg-cosmic-elevated/70"
+                        >
+                          <Avatar
+                            src={account.avatar}
+                            name={account.name}
+                            size="sm"
+                            shape="rounded-square"
+                            ring
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary dark:text-white dark:group-hover:text-cosmic-accent">
+                                {account.name}
+                              </span>
+                              {account.isVerified && (
+                                <CheckCircle2
+                                  className="h-3.5 w-3.5 shrink-0 text-hubble-brandDeep dark:text-cosmic-accent"
+                                  aria-label="Verified"
+                                />
+                              )}
+                            </div>
+                            <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                              {account.handle} · ID: {account.id} ·{' '}
+                              {formatCompactCount(account.hubbedCount || 0)} Hubbers
+                            </p>
+                          </div>
+                          <ChevronRight
+                            className="h-4 w-4 shrink-0 text-hubble-textMuted transition-transform group-hover:translate-x-0.5 group-hover:text-hubble-primary dark:text-cosmic-muted dark:group-hover:text-cosmic-accent"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {/* Matching Posts */}
+              {filteredSearchPosts.length > 0 && (
+                <div className="space-y-3">
+                  {filteredSearchPosts.map((post) => {
+                    const authorProfileId = resolveAuthorProfileId(post.authorName, post.handle);
+                    return (
+                      <article key={post.id} className="hubble-card p-4 space-y-2.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate(`/profile/${encodeURIComponent(authorProfileId)}`)
+                          }
+                          className="focus-ring group flex items-center gap-2.5 rounded-xl text-left"
+                        >
+                          <Avatar
+                            src={post.authorAvatar}
+                            name={post.authorName}
+                            size="sm"
+                            shape="rounded-square"
+                            ring
+                          />
+                          <div>
+                            <p className="text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary dark:text-white dark:group-hover:text-cosmic-accent">
+                              {post.authorName}
+                            </p>
+                            <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                              {post.handle}
+                            </p>
+                          </div>
+                        </button>
+                        {post.music && (
+                          <MusicBadge variant="post" contextId={`search-${post.id}`} music={post.music} />
+                        )}
+                        <p className="text-sm text-hubble-textBody dark:text-cosmic-muted">
+                          {post.caption}
+                        </p>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -5,8 +5,10 @@ import { FeedCardSkeleton } from '@/components/ui';
 
 const PhaseRouteView = lazy(() => import('@/features/shell/PhaseRouteView'));
 const ProfilePage = lazy(() => import('@/features/profile/ProfilePage'));
+const UserProfilePage = lazy(() => import('@/features/profile/UserProfilePage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const ChatInboxPage = lazy(() => import('@/features/chats/ChatInboxPage'));
+const BubblesPage = lazy(() => import('@/features/bubbles/BubblesPage'));
 const ShareHubbsPage = lazy(() => import('@/features/stories/ShareHubbsPage'));
 
 function RouteLoadingFallback() {
@@ -49,11 +51,14 @@ export function AppRouter() {
                 <Route path="/" element={<PhaseRouteView section="home" />} />
                 <Route path="/auth" element={<PhaseRouteView section="auth" />} />
                 <Route path="/hubbing" element={<PhaseRouteView section="hubbing" />} />
-                <Route path="/bubbles" element={<PhaseRouteView section="bubbles" />} />
+                <Route path="/bubbles" element={<BubblesPage />} />
+                <Route path="/bubbles/post/:postId" element={<BubblesPage />} />
+                <Route path="/bubbles/:communityId" element={<BubblesPage />} />
                 <Route path="/chats" element={<ChatInboxPage />} />
                 <Route path="/search" element={<PhaseRouteView section="search" />} />
                 <Route path="/notifications" element={<PhaseRouteView section="notifications" />} />
                 <Route path="/profile" element={<ProfilePage />} />
+                <Route path="/profile/:userId" element={<UserProfilePage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
