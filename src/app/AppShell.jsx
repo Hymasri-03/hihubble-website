@@ -4,16 +4,15 @@ import {
   Bell,
   Grid2x2,
   Home,
-  MessageCircle,
-  MessageSquare,
+  MessagesSquare,
   Moon,
   Plus,
   Search,
+  Send,
   Settings,
   Sun,
   User,
 } from 'lucide-react';
-import mascotImg from '@/assets/mascot.png';
 import { useAppStore } from '@/store';
 import {
   Avatar,
@@ -45,27 +44,107 @@ export function AppShell({ children }) {
 
   const unreadAlerts = (notifications || []).filter((n) => n?.isUnread).length;
   const unreadDms = (chats || []).reduce((sum, c) => sum + (c?.unreadCount || 0), 0);
-  const totalNotifications = 1 + unreadDms + unreadAlerts;
 
   const sidebarItems = [
-    { to: '/', label: 'Home', icon: Home },
-    { to: '/hubbing', label: 'Hubbing', isHubbing: true, badgeCount: 1 },
-    { to: '/bubbles', label: 'Bubbles', icon: MessageSquare },
-    { to: '/chats', label: 'DMs', icon: MessageCircle, badgeCount: unreadDms },
-    { to: '/search', label: 'Search', icon: Search },
-    { to: '/notifications', label: 'Alerts', icon: Bell, badgeCount: unreadAlerts },
-    { to: '/profile', label: 'Profile', icon: User },
-    { to: '/settings', label: 'Settings', icon: Settings },
+    {
+      to: '/',
+      label: 'Home',
+      icon: Home,
+      gradient: 'linear-gradient(135deg, #9B6BFF 0%, #6838E8 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(104,56,232,0.32)]',
+    },
+    {
+      to: '/hubbing',
+      label: 'Hubbing',
+      isHubbing: true,
+      badgeCount: 1,
+      gradient: 'linear-gradient(135deg, #FF7EB3 0%, #D93678 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(217,54,120,0.32)]',
+    },
+    {
+      to: '/bubbles',
+      label: 'Bubbles',
+      isBubbles: true,
+      icon: MessagesSquare,
+      gradient: 'linear-gradient(135deg, #9FA8FF 0%, #5E60CE 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(94,96,206,0.35)]',
+    },
+    {
+      to: '/chats',
+      label: 'DMs',
+      isDms: true,
+      icon: Send,
+      badgeCount: unreadDms,
+      gradient: 'linear-gradient(135deg, #6EE7B7 0%, #109A6A 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(16,154,106,0.35)]',
+    },
+    {
+      to: '/search',
+      label: 'Search',
+      icon: Search,
+      gradient: 'linear-gradient(135deg, #7CC4FF 0%, #3B82F6 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(59,130,246,0.32)]',
+    },
+    {
+      to: '/notifications',
+      label: 'Alerts',
+      icon: Bell,
+      badgeCount: unreadAlerts,
+      gradient: 'linear-gradient(135deg, #FCD38D 0%, #C2842D 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(194,132,45,0.32)]',
+    },
+    {
+      to: '/profile',
+      label: 'Profile',
+      icon: User,
+      gradient: 'linear-gradient(135deg, #FFB07A 0%, #E06B38 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(224,107,56,0.32)]',
+    },
+    {
+      to: '/settings',
+      label: 'Settings',
+      icon: Settings,
+      gradient: 'linear-gradient(135deg, #A78BFA 0%, #6535EA 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(101,53,234,0.32)]',
+    },
   ];
 
   const leftMobileTabs = [
-    { to: '/', label: 'Home', icon: Home },
-    { to: '/hubbing', label: 'Hubbing', isHubbing: true, badge: 1 },
+    {
+      to: '/',
+      label: 'Home',
+      icon: Home,
+      gradient: 'linear-gradient(135deg, #9B6BFF 0%, #6838E8 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(104,56,232,0.32)]',
+    },
+    {
+      to: '/hubbing',
+      label: 'Hubbing',
+      isHubbing: true,
+      badge: 1,
+      gradient: 'linear-gradient(135deg, #FF7EB3 0%, #D93678 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(217,54,120,0.32)]',
+    },
   ];
 
   const rightMobileTabs = [
-    { to: '/chats', label: 'DMs', icon: MessageCircle, badge: unreadDms },
-    { to: '/profile', label: 'Profile', icon: User },
+    {
+      to: '/chats',
+      label: 'DMs',
+      isDms: true,
+      icon: Send,
+      badge: unreadDms,
+      gradient: 'linear-gradient(135deg, #6EE7B7 0%, #109A6A 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(16,154,106,0.35)]',
+    },
+    {
+      to: '/profile',
+      label: 'Profile',
+      icon: User,
+      isProfile: true,
+      gradient: 'linear-gradient(135deg, #FFB07A 0%, #E06B38 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(224,107,56,0.32)]',
+    },
   ];
 
   const openComposer = (mode = 'post') => {
@@ -168,14 +247,24 @@ export function AppShell({ children }) {
                   >
                     {({ isActive }) => (
                       <>
-                        {item.isHubbing ? (
-                          <HubbingIcon
-                            className="h-4 w-6 shrink-0"
-                            color={isActive ? '#FFFFFF' : 'currentColor'}
-                          />
-                        ) : (
-                          <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                        )}
+                        <span
+                          className={cn(
+                            'flex h-7 w-7 shrink-0 items-center justify-center rounded-full',
+                            item.shadow,
+                            isActive ? 'ring-2 ring-white/80' : ''
+                          )}
+                          style={{ background: item.gradient }}
+                        >
+                          {item.isHubbing ? (
+                            <HubbingIcon className="h-3.5 w-5 shrink-0" color="#FFFFFF" />
+                          ) : (
+                            <Icon
+                              className="h-3.5 w-3.5 shrink-0 text-white"
+                              strokeWidth={2}
+                              aria-hidden="true"
+                            />
+                          )}
+                        </span>
                         <span className="hidden truncate lg:inline">{item.label}</span>
                         {item.badgeCount !== undefined && item.badgeCount > 0 && (
                           <span className="absolute right-2 top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-hubble-accentPink px-1 text-[10px] font-bold text-white lg:static lg:ml-auto">
@@ -220,35 +309,58 @@ export function AppShell({ children }) {
               {themeMode === 'dark' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setMenuSessionOpen(true)}
-              aria-label="Open Account and Session menu"
-              className="focus-ring flex items-center justify-center gap-2.5 rounded-2xl p-1.5 text-left hover:bg-hubble-purpleBg dark:hover:bg-cosmic-elevated lg:justify-start"
+            <NavLink
+              to="/profile"
+              aria-label="Go to your Profile"
+              className={({ isActive }) =>
+                cn(
+                  'focus-ring flex items-center justify-center gap-2.5 rounded-2xl p-1.5 text-left transition-colors lg:justify-start',
+                  isActive
+                    ? 'bg-hubble-purpleSoft/90 ring-1 ring-hubble-primary/40 dark:bg-cosmic-elevated dark:ring-cosmic-accent/50'
+                    : 'hover:bg-hubble-purpleBg dark:hover:bg-cosmic-elevated'
+                )
+              }
             >
-              <Avatar src={currentUser.avatarUrl} name={currentUser.name} size="sm" ring />
-              <div className="hidden min-w-0 flex-1 lg:block">
-                <p className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
-                  {!session
-                    ? 'Signed Out'
-                    : session.isGuest
-                      ? 'Guest Explorer'
-                      : currentUser.name}
-                </p>
-                <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                  {!session
-                    ? 'Tap for Session'
-                    : session.isGuest
-                      ? 'Read-only mode'
-                      : currentUser.handle}
-                </p>
-              </div>
-              {session?.isGuest && (
-                <Badge variant="warning" className="hidden lg:inline-flex">
-                  Guest
-                </Badge>
+              {({ isActive }) => (
+                <>
+                  <Avatar
+                    src={currentUser.avatarUrl}
+                    name={currentUser.name}
+                    size="sm"
+                    shape="rounded-square"
+                    ring={isActive || true}
+                  />
+                  <div className="hidden min-w-0 flex-1 lg:block">
+                    <p
+                      className={cn(
+                        'truncate text-sm font-bold',
+                        isActive
+                          ? 'text-hubble-primary dark:text-cosmic-accent'
+                          : 'text-hubble-textPrimary dark:text-white'
+                      )}
+                    >
+                      {!session
+                        ? 'Signed Out'
+                        : session.isGuest
+                          ? 'Guest Explorer'
+                          : currentUser.name}
+                    </p>
+                    <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                      {!session
+                        ? 'Tap for Profile'
+                        : session.isGuest
+                          ? 'Read-only mode'
+                          : currentUser.handle}
+                    </p>
+                  </div>
+                  {session?.isGuest && (
+                    <Badge variant="warning" className="hidden lg:inline-flex">
+                      Guest
+                    </Badge>
+                  )}
+                </>
               )}
-            </button>
+            </NavLink>
           </div>
         </aside>
 
@@ -267,7 +379,7 @@ export function AppShell({ children }) {
         </div>
       </div>
 
-      {/* Mobile Bottom Tab Bar (<768px) with Center Mascot Menu & Session Button */}
+      {/* Mobile Bottom Tab Bar (<768px) */}
       <nav
         aria-label="Mobile navigation"
         className="fixed bottom-0 left-0 right-0 z-30 flex h-16 items-center justify-around border-t border-hubble-purpleBorder bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] shadow-hubble backdrop-blur-md dark:border-cosmic-border dark:bg-cosmic-surface/95 md:hidden"
@@ -281,21 +393,20 @@ export function AppShell({ children }) {
               to={tab.to}
               className="focus-ring relative flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1"
             >
-              {tab.isHubbing ? (
-                <HubbingIcon
-                  className="h-5 w-7"
-                  color={isActive ? '#7C3AED' : '#8B7FB8'}
-                />
-              ) : (
-                <Icon
-                  className={cn(
-                    'h-5 w-5',
-                    isActive
-                      ? 'text-hubble-primary dark:text-cosmic-accent'
-                      : 'text-hubble-textMuted dark:text-cosmic-muted'
-                  )}
-                />
-              )}
+              <span
+                className={cn(
+                  'flex h-7 w-7 items-center justify-center rounded-full transition-transform',
+                  tab.shadow,
+                  isActive ? 'scale-105 ring-2 ring-hubble-primary/60 dark:ring-cosmic-accent' : ''
+                )}
+                style={{ background: tab.gradient }}
+              >
+                {tab.isHubbing ? (
+                  <HubbingIcon className="h-3.5 w-5" color="#FFFFFF" />
+                ) : (
+                  <Icon className="h-3.5 w-3.5 text-white" strokeWidth={2} aria-hidden="true" />
+                )}
+              </span>
               <span
                 className={cn(
                   'text-[10px] font-semibold',
@@ -315,21 +426,6 @@ export function AppShell({ children }) {
           );
         })}
 
-        {/* Center Mascot Menu & Session Launcher */}
-        <button
-          type="button"
-          onClick={() => setMenuSessionOpen(true)}
-          aria-label="Open Mascot Menu and Session"
-          className="focus-ring relative -mt-6 flex h-14 w-14 items-center justify-center rounded-full bg-white shadow-hubble ring-4 ring-hubble-purpleSoft transition-transform active:scale-95 dark:bg-cosmic-elevated dark:ring-cosmic-border"
-        >
-          <img src={mascotImg} alt="HiHubble Menu" className="h-11 w-11 object-contain" />
-          {totalNotifications > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-hubble-accentPink px-1 text-[10px] font-bold text-white ring-2 ring-white dark:ring-cosmic-surface">
-              {totalNotifications > 99 ? '99+' : totalNotifications}
-            </span>
-          )}
-        </button>
-
         {rightMobileTabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = location.pathname === tab.to;
@@ -337,16 +433,34 @@ export function AppShell({ children }) {
             <NavLink
               key={tab.to}
               to={tab.to}
+              aria-label={tab.label}
               className="focus-ring relative flex flex-col items-center gap-0.5 rounded-xl px-2.5 py-1"
             >
-              <Icon
-                className={cn(
-                  'h-5 w-5',
-                  isActive
-                    ? 'text-hubble-primary dark:text-cosmic-accent'
-                    : 'text-hubble-textMuted dark:text-cosmic-muted'
-                )}
-              />
+              {tab.isProfile ? (
+                <Avatar
+                  src={currentUser.avatarUrl}
+                  name={currentUser.name}
+                  size="xs"
+                  shape="circle"
+                  ring={isActive}
+                  className={
+                    isActive
+                      ? 'scale-105'
+                      : 'ring-1 ring-hubble-purpleBorder dark:ring-cosmic-border'
+                  }
+                />
+              ) : (
+                <span
+                  className={cn(
+                    'flex h-7 w-7 items-center justify-center rounded-full transition-transform',
+                    tab.shadow,
+                    isActive ? 'scale-105 ring-2 ring-hubble-primary/60 dark:ring-cosmic-accent' : ''
+                  )}
+                  style={{ background: tab.gradient }}
+                >
+                  <Icon className="h-3.5 w-3.5 text-white" strokeWidth={2} aria-hidden="true" />
+                </span>
+              )}
               <span
                 className={cn(
                   'text-[10px] font-semibold',

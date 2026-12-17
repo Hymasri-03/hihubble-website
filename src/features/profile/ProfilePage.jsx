@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bookmark,
   Camera,
-  Edit3,
   Film,
   Image as ImageIcon,
   Pencil,
@@ -29,6 +28,8 @@ import { MusicBadge } from '@/features/music';
 import { SettingsModal } from '@/features/settings/SettingsModal';
 import { EditProfileModal } from './EditProfileModal';
 import { EditCoverModal } from './EditCoverModal';
+import { AdjustMaskModal } from './AdjustMaskModal';
+import { MaskIcon, MaskSelectorModal } from './MaskSelectorModal';
 import { createLocalMediaUrl, formatCompactCount } from '@/utils/format';
 
 const PROFILE_ICON_TABS = [
@@ -47,6 +48,8 @@ export default function ProfilePage() {
   const session = useAppStore((s) => s.session);
   const savedPostIds = useAppStore((s) => s.savedPostIds || {});
   const followedAuthors = useAppStore((s) => s.followedAuthors || {});
+  const userDirectory = useAppStore((s) => s.userDirectory || {});
+  const hubbedByUsers = useAppStore((s) => s.hubbedByUsers || []);
   const taggedPeople = useAppStore((s) => s.taggedPeople || []);
   const addTaggedPerson = useAppStore((s) => s.addTaggedPerson);
   const removeTaggedPerson = useAppStore((s) => s.removeTaggedPerson);
@@ -55,7 +58,8 @@ export default function ProfilePage() {
   const [loading, setLoading] = useState(true);
   const [posts, setPosts] = useState([]);
   const [clips, setClips] = useState([]);
-  const [hubbers, setHubbers] = useState([]);
+  const [hubModalTab, setHubModalTab] = useState('hubbing');
+  const [pendingFollow, setPendingFollow] = useState({});
 
   const [activeTab, setActiveTab] = useState('tagged');
   const [taggedSubTab, setTaggedSubTab] = useState('people');
@@ -67,6 +71,8 @@ export default function ProfilePage() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [editCoverOpen, setEditCoverOpen] = useState(false);
+  const [maskModalOpen, setMaskModalOpen] = useState(false);
+  const [pendingAvatar, setPendingAvatar] = useState(null); // { src, maskId }
   const [hubbersModalOpen, setHubbersModalOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
 
@@ -76,13 +82,11 @@ export default function ProfilePage() {
     Promise.all([
       postService.getFeed('for-you', 'trending'),
       hubclipService.getHubClips(),
-      profileService.getHubbers(),
     ])
-      .then(([feed, clipList, hubberList]) => {
+      .then(([feed, clipList]) => {
         if (!active) return;
         setPosts(feed);
         setClips(clipList);
-        setHubbers(hubberList);
         setLoading(false);
       })
       .catch(() => {
@@ -98,16 +102,82 @@ export default function ProfilePage() {
   const userPosts = posts.filter((p) => p.isUserCreated);
   const savedPosts = posts.filter((p) => Boolean(savedPostIds[p.id]));
 
-  const handleAvatarUpload = async (e) => {
+  const hubbingList = useMemo(() => {
+    return Object.keys(followedAuthors)
+      .filter((name) => Boolean(followedAuthors[name]))
+      .map((name) => {
+        const record = userDirectory[name];
+        return (
+          record || {
+            id: `usr_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+            name,
+            handle: `@${name.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
+            avatar: '',
+            roleBadge: 'Hubber on Hi-Hubble',
+            hubbedCount: 1,
+          }
+        );
+      });
+  }, [followedAuthors, userDirectory]);
+
+  const hubbedList = useMemo(() => {
+    return Array.from(new Set(hubbedByUsers)).map((name) => {
+      const record = userDirectory[name];
+      return (
+        record || {
+          id: `usr_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+          name,
+          handle: `@${name.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
+          avatar: '',
+          roleBadge: 'Hubber on Hi-Hubble',
+          hubbedCount: 0,
+        }
+      );
+    });
+  }, [hubbedByUsers, userDirectory]);
+
+  const activeModalMembers = hubModalTab === 'hubbing' ? hubbingList : hubbedList;
+
+  const handleToggleMemberHub = async (member) => {
+    if (!member?.name || pendingFollow[member.name]) return;
+    if (!session || session.isGuest) {
+      showToast('Guest mode is read-only', 'error', 'Sign in to Hub creators.');
+      return;
+    }
+    setPendingFollow((prev) => ({ ...prev, [member.name]: true }));
+    try {
+      const nowConnected = await postService.toggleFollow(member.name, member);
+      showToast(
+        nowConnected ? `Connected with ${member.name}` : `Disconnected from ${member.name}`,
+        'success'
+      );
+    } catch {
+      showToast('Could not update connection', 'error');
+    } finally {
+      setPendingFollow((prev) => ({ ...prev, [member.name]: false }));
+    }
+  };
+
+  const handleAvatarUpload = (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     if (!session || session.isGuest) {
       showToast('Guest mode is read-only', 'error', 'Sign in to change your avatar.');
       return;
     }
     const url = createLocalMediaUrl(file);
-    await profileService.updateProfile({ avatarUrl: url });
-    showToast('Avatar updated!', 'success');
+    setPendingAvatar({ src: url, maskId: null });
+  };
+
+  const handleSaveAdjustedAvatar = async (croppedUrl) => {
+    const patch = { avatarUrl: croppedUrl };
+    if (pendingAvatar?.maskId !== undefined) {
+      patch.selectedMaskId = pendingAvatar.maskId;
+    }
+    await profileService.updateProfile(patch);
+    setPendingAvatar(null);
+    showToast('Profile photo updated!', 'success');
   };
 
   const handleAddTagPerson = (e) => {
@@ -198,7 +268,7 @@ export default function ProfilePage() {
                 <img
                   src={currentUser.avatarUrl}
                   alt={currentUser.name}
-                  className="h-[78px] w-[78px] rounded-2xl border-[3px] border-white object-cover shadow-hubble-sm dark:border-cosmic-surface"
+                  className="h-[78px] w-[78px] rounded-2xl border-[3px] border-white bg-[#140E33] object-cover shadow-hubble-sm dark:border-cosmic-surface"
                 />
                 <input
                   ref={avatarInputRef}
@@ -233,12 +303,12 @@ export default function ProfilePage() {
 
             <button
               type="button"
-              onClick={() => setEditProfileOpen(true)}
-              aria-label="Edit Profile"
-              title="Edit Profile"
-              className="focus-ring mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-hubble-purpleBorder bg-hubble-purpleBg text-hubble-primary hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:bg-cosmic-elevated dark:text-cosmic-accent"
+              onClick={() => setMaskModalOpen(true)}
+              aria-label="Select Profile Mask"
+              title="Choose Profile Mask"
+              className="focus-ring mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-hubble-purpleBorder bg-hubble-purpleBg text-hubble-primary transition-colors hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:bg-cosmic-elevated dark:text-cosmic-accent"
             >
-              <Edit3 className="h-4 w-4" />
+              <MaskIcon className="h-4 w-4" />
             </button>
           </div>
 
@@ -263,7 +333,7 @@ export default function ProfilePage() {
               className="focus-ring flex flex-col items-center justify-center rounded-2xl border border-hubble-purpleBorder/80 bg-white py-3 text-center shadow-[0_2px_6px_rgba(124,58,237,0.05)] transition-colors hover:bg-hubble-purpleBg/40 dark:border-cosmic-border dark:bg-cosmic-elevated/70"
             >
               <span className="font-display text-lg font-bold text-[#1E1438] dark:text-white">
-                {hubbers.length}
+                {hubbingList.length}
               </span>
               <span className="mt-0.5 text-[10px] font-bold tracking-wider text-hubble-textMuted dark:text-cosmic-muted">
                 HUBBERS
@@ -394,7 +464,13 @@ export default function ProfilePage() {
             {savedPosts.map((post) => (
               <article key={post.id} className="hubble-card p-4 space-y-2.5">
                 <div className="flex items-center gap-2.5">
-                  <Avatar src={post.authorAvatar} name={post.authorName} size="sm" ring />
+                  <Avatar
+                    src={post.authorAvatar}
+                    name={post.authorName}
+                    size="sm"
+                    shape="rounded-square"
+                    ring
+                  />
                   <div>
                     <p className="text-sm font-bold text-hubble-textPrimary dark:text-white">
                       {post.authorName}
@@ -526,7 +602,12 @@ export default function ProfilePage() {
                     className="flex items-center justify-between gap-3 rounded-2xl border border-hubble-purpleBorder/70 bg-white px-3.5 py-3 dark:border-cosmic-border dark:bg-cosmic-surfaceAlt"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <Avatar src={person.avatar} name={person.name} size="md" />
+                      <Avatar
+                        src={person.avatar}
+                        name={person.name}
+                        size="md"
+                        shape="rounded-square"
+                      />
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-baseline gap-1.5">
                           <span className="text-sm font-bold text-[#1E1438] dark:text-white">
@@ -572,44 +653,80 @@ export default function ProfilePage() {
       <AdaptiveModal
         open={hubbersModalOpen}
         onClose={() => setHubbersModalOpen(false)}
-        title={`Hubbers (${hubbers.length})`}
+        title={
+          hubModalTab === 'hubbing'
+            ? `Hubbing (${hubbingList.length})`
+            : `Hubbed (${hubbedList.length})`
+        }
         subtitle="People connected with your Hi-Hubble universe"
       >
-        <ul className="space-y-3">
-          {hubbers.map((member) => {
-            const isConnected = Boolean(followedAuthors[member.name]);
-            return (
-              <li key={member.id} className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <Avatar src={member.avatar} name={member.name} size="sm" ring />
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
-                      {member.name}
-                    </p>
-                    <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                      {member.handle} · {member.roleBadge}
-                    </p>
+        <div className="mb-4 grid grid-cols-2 rounded-2xl border border-hubble-purpleBorder/80 bg-[#FBF9FF] p-1 dark:border-cosmic-border dark:bg-cosmic-elevated/80">
+          <button
+            type="button"
+            onClick={() => setHubModalTab('hubbing')}
+            className={`focus-ring rounded-xl py-2 text-xs font-bold transition-all ${
+              hubModalTab === 'hubbing'
+                ? 'bg-hubble-gradient text-white shadow-hubble-sm'
+                : 'text-hubble-textPrimary dark:text-cosmic-accent'
+            }`}
+          >
+            Hubbing ({hubbingList.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setHubModalTab('hubbed')}
+            className={`focus-ring rounded-xl py-2 text-xs font-bold transition-all ${
+              hubModalTab === 'hubbed'
+                ? 'bg-hubble-gradient text-white shadow-hubble-sm'
+                : 'text-hubble-textPrimary dark:text-cosmic-accent'
+            }`}
+          >
+            Hubbed ({hubbedList.length})
+          </button>
+        </div>
+
+        {activeModalMembers.length === 0 ? (
+          <p className="py-6 text-center text-xs font-medium text-hubble-textMuted dark:text-cosmic-muted">
+            {hubModalTab === 'hubbing'
+              ? 'You have not Hubbed anyone yet.'
+              : 'No one has Hubbed you yet.'}
+          </p>
+        ) : (
+          <ul className="space-y-3">
+            {activeModalMembers.map((member) => {
+              const isConnected = Boolean(followedAuthors[member.name]);
+              return (
+                <li key={member.id} className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Avatar
+                      src={member.avatar}
+                      name={member.name}
+                      size="sm"
+                      shape="rounded-square"
+                      ring
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
+                        {member.name}
+                      </p>
+                      <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                        {member.handle} · {(member.hubbedCount ?? 0).toLocaleString()} Hubbers
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <Button
-                  size="sm"
-                  variant={isConnected ? 'secondary' : 'primary'}
-                  onClick={async () => {
-                    const nowConnected = await postService.toggleFollow(member.name);
-                    showToast(
-                      nowConnected
-                        ? `Connected with ${member.name}`
-                        : `Disconnected from ${member.name}`,
-                      'success'
-                    );
-                  }}
-                >
-                  {isConnected ? 'Connected' : 'Connect'}
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
+                  <Button
+                    size="sm"
+                    variant={isConnected ? 'secondary' : 'primary'}
+                    loading={Boolean(pendingFollow[member.name])}
+                    onClick={() => handleToggleMemberHub(member)}
+                  >
+                    {isConnected ? 'Connected' : 'Connect'}
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </AdaptiveModal>
 
       {/* Glowing Expo Settings Modal triggered from Profile top-left gear button */}
@@ -628,6 +745,20 @@ export default function ProfilePage() {
 
       <EditProfileModal open={editProfileOpen} onClose={() => setEditProfileOpen(false)} />
       <EditCoverModal open={editCoverOpen} onClose={() => setEditCoverOpen(false)} />
+      <MaskSelectorModal
+        open={maskModalOpen}
+        onClose={() => setMaskModalOpen(false)}
+        onProceedToAdjust={(mascot) => {
+          setMaskModalOpen(false);
+          setPendingAvatar({ src: mascot.avatarUrl, maskId: mascot.id });
+        }}
+      />
+      <AdjustMaskModal
+        open={Boolean(pendingAvatar)}
+        imageSrc={pendingAvatar?.src || ''}
+        onClose={() => setPendingAvatar(null)}
+        onSave={handleSaveAdjustedAvatar}
+      />
       <CreateHubModal open={composerOpen} onClose={() => setComposerOpen(false)} initialMode="post" />
     </div>
   );

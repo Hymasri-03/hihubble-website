@@ -8,13 +8,17 @@ export const chatService = {
   },
 
   async sendMessage(chatId, message) {
-    await simulateNetworkDelay(300, 450);
     useAppStore.getState().sendChatMessage(chatId, message);
     return message;
   },
 
   async markRead(chatId) {
-    await simulateNetworkDelay(300, 380);
     useAppStore.getState().markChatRead(chatId);
+  },
+
+  async createGroup(groupChat) {
+    await simulateNetworkDelay(200, 320);
+    useAppStore.getState().createGroupChat(groupChat);
+    return groupChat;
   },
 };

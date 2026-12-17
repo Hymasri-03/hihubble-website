@@ -29,12 +29,13 @@ export function StoriesBar({ storyGroups = [], onAddStory, onSelectGroup }) {
                 }
               }}
               aria-label={userGroup ? 'View your story' : 'Add your story'}
-              className="focus-ring rounded-full"
+              className="focus-ring rounded-2xl"
             >
               <Avatar
                 src={currentUser.avatarUrl}
                 name={currentUser.name}
                 size="lg"
+                shape="rounded-square"
                 ring={Boolean(userGroup && userGroup.stories.length > 0)}
               />
             </button>
@@ -66,6 +67,7 @@ export function StoriesBar({ storyGroups = [], onAddStory, onSelectGroup }) {
                 src={group.avatar}
                 name={group.name}
                 size="lg"
+                shape="rounded-square"
                 ring={!allViewed}
                 className={allViewed ? 'opacity-75 ring-2 ring-hubble-purpleBorder dark:ring-cosmic-border' : ''}
               />

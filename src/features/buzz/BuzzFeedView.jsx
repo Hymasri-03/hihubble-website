@@ -1,0 +1,293 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  BarChart2,
+  Bookmark,
+  Heart,
+  MessageCircle,
+  MoreHorizontal,
+  Repeat2,
+  Send,
+} from 'lucide-react';
+import mascotImg from '@/assets/mascot.png';
+import { MOCK_SUGGESTED_USERS } from '@/mocks';
+import { postService } from '@/services';
+import { useAppStore, useToastStore } from '@/store';
+import { Avatar } from '@/components/ui';
+import { formatCompactCount } from '@/utils/format';
+
+function renderCaptionWithHashtags(caption = '', tags = []) {
+  const existingText = caption.trim();
+  const missingTags = (tags || []).filter(
+    (t) => !existingText.toLowerCase().includes(t.toLowerCase())
+  );
+  const fullText = missingTags.length > 0 ? `${existingText} ${missingTags.join(' ')}` : existingText;
+
+  return fullText.split(/(#[A-Za-z0-9_]+)/g).map((part, idx) =>
+    part.startsWith('#') ? (
+      <span
+        key={idx}
+        className="font-semibold text-hubble-primary dark:text-cosmic-accent"
+      >
+        {part}
+      </span>
+    ) : (
+      <span key={idx}>{part}</span>
+    )
+  );
+}
+
+export function BuzzFeedView({
+  posts = [],
+  likedPosts = {},
+  buzzedPosts = {},
+  savedPostIds = {},
+  onLikePost,
+  onBuzzPost,
+  onSavePost,
+  onOpenComments,
+  onOpenShare,
+}) {
+  const navigate = useNavigate();
+  const showToast = useToastStore((s) => s.showToast);
+
+  const followedAuthors = useAppStore((s) => s.followedAuthors || {});
+  const userDirectory = useAppStore((s) => s.userDirectory || {});
+  const session = useAppStore((s) => s.session);
+
+  const [pendingHub, setPendingHub] = useState({});
+
+  const handleToggleHub = async (user) => {
+    if (!user?.name || pendingHub[user.name]) return;
+    if (!session || session.isGuest) {
+      showToast('Guest mode is read-only', 'error', 'Sign in to Hub creators.');
+      return;
+    }
+    setPendingHub((prev) => ({ ...prev, [user.name]: true }));
+    try {
+      const isNowHubbed = await postService.toggleFollow(user.name, {
+        id: user.id,
+        handle: user.handle,
+        avatar: user.avatar,
+        isVerified: user.isVerified,
+        roleBadge: user.roleBadge,
+        joinedDate: user.joinedDate,
+      });
+      showToast(
+        isNowHubbed ? `Hubbed ${user.name}` : `Unhubbed ${user.name}`,
+        'success'
+      );
+    } catch {
+      showToast('Could not update Hub status', 'error');
+    } finally {
+      setPendingHub((prev) => ({ ...prev, [user.name]: false }));
+    }
+  };
+
+  const renderBuzzPost = (post) => {
+    const isLiked = Boolean(likedPosts[post.id]);
+    const isBuzzed = Boolean(buzzedPosts[post.id]);
+    const isSaved = Boolean(savedPostIds[post.id]);
+    const viewsCount = (post.likesCount || 0) * 3 + (post.buzzesCount || 0) * 2 + 1200;
+
+    return (
+      <article
+        key={post.id}
+        className="border-b border-hubble-purpleBorder/60 bg-white px-4 py-3.5 transition-colors hover:bg-hubble-purpleBg/25 dark:border-cosmic-border dark:bg-cosmic-surface/95 dark:hover:bg-cosmic-elevated/40"
+      >
+        <div className="flex items-start gap-3">
+          <Avatar
+            src={post.authorAvatar}
+            name={post.authorName}
+            size="md"
+            shape="rounded-square"
+            ring
+          />
+
+          <div className="min-w-0 flex-1">
+            {/* Author Row */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-baseline gap-1.5">
+                <span className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
+                  {post.authorName}
+                </span>
+                <span className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                  {post.handle} · {post.timeAgo}
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="More post options"
+                onClick={() => onOpenShare(post.id)}
+                className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-hubble-textMuted hover:bg-hubble-purpleBg dark:text-cosmic-muted dark:hover:bg-cosmic-elevated"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Buzz Text with Highlighted Hashtags */}
+            <p className="mt-1 text-sm leading-relaxed text-hubble-textBody dark:text-cosmic-muted">
+              {renderCaptionWithHashtags(post.caption, post.tags)}
+            </p>
+
+            {/* Bottom Engagement Row */}
+            <div className="mt-3 flex items-center justify-between gap-2 text-xs font-semibold text-hubble-textMuted dark:text-cosmic-muted">
+              <button
+                type="button"
+                onClick={() => onOpenComments(post.id)}
+                className="focus-ring inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>{formatCompactCount(post.commentsCount || 0)}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onBuzzPost(post.id)}
+                className={`focus-ring inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-hubble-purpleBg dark:hover:bg-cosmic-elevated ${
+                  isBuzzed
+                    ? 'text-hubble-primary dark:text-cosmic-accent'
+                    : 'hover:text-hubble-primary dark:hover:text-cosmic-accent'
+                }`}
+              >
+                <Repeat2 className="h-4 w-4" />
+                <span>{formatCompactCount(post.buzzesCount || 0)}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onLikePost(post.id)}
+                className={`focus-ring inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-hubble-purpleBg dark:hover:bg-cosmic-elevated ${
+                  isLiked ? 'text-[#FF3B8A]' : 'hover:text-[#FF3B8A]'
+                }`}
+              >
+                <Heart
+                  className={isLiked ? 'h-4 w-4 fill-[#FF3B8A] text-[#FF3B8A]' : 'h-4 w-4'}
+                />
+                <span>{formatCompactCount(post.likesCount || 0)}</span>
+              </button>
+
+              <span className="inline-flex items-center gap-1.5 px-1.5 py-1">
+                <BarChart2 className="h-4 w-4" />
+                <span>{formatCompactCount(viewsCount)}</span>
+              </span>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label={isSaved ? 'Remove bookmark' : 'Bookmark Buzz'}
+                  onClick={() => onSavePost(post.id)}
+                  className={`focus-ring flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-hubble-purpleBg dark:hover:bg-cosmic-elevated ${
+                    isSaved ? 'text-hubble-primary dark:text-cosmic-accent' : ''
+                  }`}
+                >
+                  <Bookmark className={isSaved ? 'h-4 w-4 fill-current' : 'h-4 w-4'} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Share Buzz"
+                  onClick={() => onOpenShare(post.id)}
+                  className="focus-ring flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
+                >
+                  <Send className="h-4 w-4" strokeWidth={2} />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </article>
+    );
+  };
+
+  const firstPost = posts[0] || null;
+  const remainingPosts = posts.slice(1);
+
+  return (
+    <div className="hubble-card overflow-hidden">
+      {/* First Buzz Post */}
+      {firstPost && renderBuzzPost(firstPost)}
+
+      {/* Inline Suggested for You Horizontal Carousel */}
+      <section
+        aria-label="Suggested for You"
+        className="border-b border-hubble-purpleBorder/60 bg-hubble-purpleBg/35 px-4 py-4 dark:border-cosmic-border dark:bg-cosmic-elevated/35"
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-display text-sm font-bold text-hubble-textPrimary dark:text-white">
+            Suggested for You
+          </h2>
+          <button
+            type="button"
+            onClick={() => navigate('/search')}
+            className="focus-ring rounded-md text-xs font-semibold text-hubble-primary hover:underline dark:text-cosmic-accent"
+          >
+            See All
+          </button>
+        </div>
+
+        <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-none">
+          {MOCK_SUGGESTED_USERS.map((user) => {
+            const isHubbed = Boolean(followedAuthors[user.name]);
+            const liveCount = userDirectory[user.name]?.hubbedCount;
+            const hubbersLabel =
+              typeof liveCount === 'number'
+                ? `${liveCount.toLocaleString()} Hubbers`
+                : user.followersText;
+
+            return (
+              <div
+                key={user.id}
+                className="flex w-[124px] shrink-0 flex-col items-center rounded-2xl border border-hubble-purpleBorder/80 bg-white px-3 py-3 text-center shadow-[0_2px_8px_rgba(124,58,237,0.06)] dark:border-cosmic-border dark:bg-cosmic-surface"
+              >
+                <Avatar
+                  src={user.avatar}
+                  name={user.name}
+                  size="md"
+                  shape="rounded-square"
+                  ring
+                />
+                <p className="mt-2 w-full truncate text-xs font-bold text-hubble-textPrimary dark:text-white">
+                  {user.name}
+                </p>
+                <p className="mt-0.5 w-full truncate text-[10px] font-medium text-hubble-textMuted dark:text-cosmic-muted">
+                  {hubbersLabel}
+                </p>
+                <button
+                  type="button"
+                  disabled={Boolean(pendingHub[user.name])}
+                  onClick={() => handleToggleHub(user)}
+                  className={`focus-ring mt-2.5 w-full rounded-full py-1 text-xs font-bold transition-all active:scale-95 ${
+                    isHubbed
+                      ? 'border border-hubble-purpleBorder bg-hubble-purpleBg text-hubble-primary hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:bg-cosmic-elevated dark:text-cosmic-accent'
+                      : 'bg-hubble-gradient text-white shadow-hubble-sm hover:brightness-105'
+                  }`}
+                >
+                  {isHubbed ? 'Hubbed' : 'Hub'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Remaining Buzz Posts */}
+      {remainingPosts.map((post) => renderBuzzPost(post))}
+
+      {/* "You're all caught up" Footer */}
+      <div className="flex flex-col items-center justify-center px-4 py-8 text-center">
+        <img
+          src={mascotImg}
+          alt="HiHubble mascot"
+          className="h-14 w-14 object-contain"
+          loading="lazy"
+        />
+        <p className="mt-2 font-display text-sm font-bold text-hubble-textPrimary dark:text-white">
+          You&apos;re all caught up
+        </p>
+        <p className="mt-0.5 text-xs text-hubble-textMuted dark:text-cosmic-muted">
+          You&apos;ve seen all the latest Buzz posts
+        </p>
+      </div>
+    </div>
+  );
+}

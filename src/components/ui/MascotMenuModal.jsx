@@ -4,11 +4,11 @@ import {
   Home,
   LogIn,
   LogOut,
-  MessageCircle,
-  MessageSquare,
+  MessagesSquare,
   Moon,
   Plus,
   Search,
+  Send,
   Settings,
   Sun,
   User,
@@ -88,7 +88,7 @@ export function MascotMenuModal({ open, onClose, onOpenCreate }) {
       label: 'DMs',
       gradient: 'linear-gradient(135deg, #6EE7B7 0%, #109A6A 100%)',
       badge: unreadDms,
-      icon: <MessageCircle className="h-5 w-5 text-white" />,
+      icon: <Send className="h-5 w-5 text-white" strokeWidth={2} />,
       onClick: () => goTo('/chats'),
     },
     {
@@ -110,7 +110,7 @@ export function MascotMenuModal({ open, onClose, onOpenCreate }) {
       key: 'bubbles',
       label: 'Bubbles',
       gradient: 'linear-gradient(135deg, #9FA8FF 0%, #5E60CE 100%)',
-      icon: <MessageSquare className="h-5 w-5 text-white" />,
+      icon: <MessagesSquare className="h-5 w-5 text-white" strokeWidth={2} />,
       onClick: () => goTo('/bubbles'),
     },
     {
@@ -172,7 +172,13 @@ export function MascotMenuModal({ open, onClose, onOpenCreate }) {
         <div className="rounded-2xl border border-hubble-purpleBorder bg-hubble-purpleBg/70 p-3.5 dark:border-cosmic-border dark:bg-cosmic-elevated/70">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 items-center gap-2.5">
-              <Avatar src={currentUser.avatarUrl} name={currentUser.name} size="md" ring />
+              <Avatar
+                src={currentUser.avatarUrl}
+                name={currentUser.name}
+                size="md"
+                shape="rounded-square"
+                ring
+              />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <p className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
