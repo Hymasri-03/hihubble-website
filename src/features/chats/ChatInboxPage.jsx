@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Camera,
@@ -64,6 +64,7 @@ function formatCurrentTime() {
 
 export default function ChatInboxPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const showToast = useToastStore((s) => s.showToast);
 
   const chats = useAppStore((s) => s.chats || []);
@@ -71,7 +72,20 @@ export default function ChatInboxPage() {
   const session = useAppStore((s) => s.session);
   const userDirectory = useAppStore((s) => s.userDirectory || {});
 
-  const [activeChatId, setActiveChatId] = useState(null);
+  const initialChatId = searchParams.get('chatId');
+  const [activeChatId, setActiveChatId] = useState(initialChatId || null);
+
+  useEffect(() => {
+    const paramChatId = searchParams.get('chatId');
+    if (!paramChatId) return;
+    const target = chats.find((c) => c.id === paramChatId);
+    if (target) {
+      setActiveChatId(target.id);
+      if (target.unreadCount > 0) {
+        chatService.markRead(target.id);
+      }
+    }
+  }, [searchParams, chats]);
   const [filterTab, setFilterTab] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [chatDraft, setChatDraft] = useState('');
@@ -410,7 +424,12 @@ export default function ChatInboxPage() {
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
-              onClick={() => setActiveChatId(null)}
+              onClick={() => {
+                setActiveChatId(null);
+                if (searchParams.get('chatId')) {
+                  setSearchParams({}, { replace: true });
+                }
+              }}
               aria-label="Back to Chat Inbox"
               className="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-hubble-purpleBorder bg-hubble-purpleBg text-hubble-primary transition-colors hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:bg-cosmic-elevated dark:text-cosmic-accent"
             >
@@ -425,12 +444,12 @@ export default function ChatInboxPage() {
                 shape="rounded-square"
                 ring={online}
               />
-              {online && (
-                <span
-                  aria-label="Online"
-                  className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-cosmic-surface"
-                />
-              )}
+              <span
+                aria-label={online ? 'Online' : 'Offline'}
+                className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white dark:ring-cosmic-surface ${
+                  online ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-cosmic-border'
+                }`}
+              />
             </div>
 
             <div className="min-w-0">
@@ -885,12 +904,12 @@ export default function ChatInboxPage() {
                         shape="rounded-square"
                         ring={chat.unreadCount > 0}
                       />
-                      {online && (
-                        <span
-                          aria-label="Online"
-                          className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-cosmic-surface"
-                        />
-                      )}
+                      <span
+                        aria-label={online ? 'Online' : 'Offline'}
+                        className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white dark:ring-cosmic-surface ${
+                          online ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-cosmic-border'
+                        }`}
+                      />
                     </div>
 
                     {/* Name + Latest Message Preview */}
