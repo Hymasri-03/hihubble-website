@@ -7,3 +7,7 @@ export { bubbleService } from './bubbleService';
 export { notificationService } from './notificationService';
 export { musicService } from './musicService';
 export { profileService } from './profileService';
+export { mediaUploadService } from './mediaUploadService';
+export { concertService } from './concertService';
+export { podcastService } from './podcastService';
+export { musicSessionService } from './musicSessionService';

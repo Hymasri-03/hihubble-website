@@ -161,7 +161,7 @@ export const MOCK_ACTIVITY_HISTORY = [
   {
     id: 'act_init_4',
     category: 'interaction',
-    title: 'Started following Maya Patel',
+    title: 'Added Maya Patel to Hubbers',
     detail: 'Connected on Hi-Hubble Feed',
     timestamp: Date.now() - 1000 * 60 * 320,
     timeLabel: '5h ago',

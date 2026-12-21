@@ -2,9 +2,12 @@ import { Plus } from 'lucide-react';
 import { Avatar } from '@/components/ui';
 import { useAppStore } from '@/store';
 
+const EMPTY_OBJECT = Object.freeze({});
+
 export function StoriesBar({ storyGroups = [], onAddStory, onSelectGroup }) {
   const currentUser = useAppStore((s) => s.currentUser);
-  const viewedStoryIds = useAppStore((s) => s.viewedStoryIds || {});
+  const rawViewedStoryIds = useAppStore((s) => s.viewedStoryIds);
+  const viewedStoryIds = rawViewedStoryIds || EMPTY_OBJECT;
 
   const safeGroups = Array.isArray(storyGroups) ? storyGroups : [];
   const userGroup = safeGroups.find((g) => g?.isCurrentUser);

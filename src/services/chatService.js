@@ -21,4 +21,8 @@ export const chatService = {
     useAppStore.getState().createGroupChat(groupChat);
     return groupChat;
   },
+
+  ensureDirectChat(person) {
+    return useAppStore.getState().ensureDirectChat(person);
+  },
 };

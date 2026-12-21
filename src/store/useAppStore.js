@@ -7,15 +7,21 @@ import {
   MOCK_ARCHIVED_ITEMS,
   MOCK_BUBBLES,
   MOCK_CHATS,
+  MOCK_CONCERTS,
+  MOCK_CONCERT_BOOKING_HISTORY,
   MOCK_HUBBERS,
   MOCK_HUBBIES,
   MOCK_HUBCLIPS,
   MOCK_LIVE_HISTORY,
+  MOCK_MUSIC_SESSIONS,
+  MOCK_MUSIC_SESSION_PARTICIPANTS,
   MOCK_NOTIFICATIONS,
+  MOCK_PODCASTS,
   MOCK_POSTS,
   MOCK_SONGS,
   MOCK_STORY_GROUPS,
   MOCK_SUGGESTED_USERS,
+  PROFILE_AVATARS,
   createDefaultScreenTimeData,
 } from '@/mocks';
 
@@ -24,8 +30,7 @@ const DEFAULT_TAGGED_PEOPLE = [
     id: 'tag_1',
     name: 'Alex Rivers',
     handle: '@alexrivers',
-    avatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=200&auto=format&fit=crop',
+    avatar: PROFILE_AVATARS.alex,
     taggedInTitle: 'Stargazing into the cosmos',
     taggedDate: '2 days ago',
   },
@@ -33,8 +38,7 @@ const DEFAULT_TAGGED_PEOPLE = [
     id: 'tag_2',
     name: 'Jamie Sun',
     handle: '@jamiesun',
-    avatar:
-      'https://images.unsplash.com/photo-1494790108377-be9c29b29330?q=80&w=200&auto=format&fit=crop',
+    avatar: PROFILE_AVATARS.jamie,
     taggedInTitle: 'Pastel nebula skies',
     taggedDate: '4 days ago',
   },
@@ -42,8 +46,7 @@ const DEFAULT_TAGGED_PEOPLE = [
     id: 'tag_3',
     name: 'Sarah Chen',
     handle: '@sarahchen',
-    avatar:
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200&auto=format&fit=crop',
+    avatar: PROFILE_AVATARS.sarah,
     taggedInTitle: 'Cosmic dusk portraits',
     taggedDate: '1 week ago',
   },
@@ -212,6 +215,55 @@ function mergePersistedState(persistedState, currentState) {
         ? persistedState.screenTime
         : currentState.screenTime,
     songs: currentState.songs,
+    concerts:
+      Array.isArray(persistedState.concerts) &&
+      persistedState.concerts.length > 0 &&
+      persistedState.concerts.every((c) => c?.isVirtual && typeof c?.totalSlots === 'number')
+        ? persistedState.concerts
+        : currentState.concerts,
+    concertBookings:
+      Array.isArray(persistedState.concertBookings) &&
+      persistedState.concertBookings.length > 0 &&
+      persistedState.concertBookings.every((b) => Boolean(b?.slotCode))
+        ? persistedState.concertBookings
+        : currentState.concertBookings,
+    concertReminders:
+      persistedState.concertReminders && typeof persistedState.concertReminders === 'object'
+        ? persistedState.concertReminders
+        : currentState.concertReminders,
+    concertParticipants:
+      persistedState.concertParticipants && typeof persistedState.concertParticipants === 'object'
+        ? persistedState.concertParticipants
+        : currentState.concertParticipants,
+    podcasts:
+      Array.isArray(persistedState.podcasts) && persistedState.podcasts.length > 0
+        ? persistedState.podcasts
+        : currentState.podcasts,
+    musicSessions:
+      Array.isArray(persistedState.musicSessions) && persistedState.musicSessions.length > 0
+        ? persistedState.musicSessions
+        : currentState.musicSessions,
+    musicSessionParticipants:
+      persistedState.musicSessionParticipants &&
+      typeof persistedState.musicSessionParticipants === 'object'
+        ? persistedState.musicSessionParticipants
+        : currentState.musicSessionParticipants,
+    likedPodcasts:
+      persistedState.likedPodcasts && typeof persistedState.likedPodcasts === 'object'
+        ? persistedState.likedPodcasts
+        : {},
+    savedMusicIds:
+      persistedState.savedMusicIds && typeof persistedState.savedMusicIds === 'object'
+        ? persistedState.savedMusicIds
+        : {},
+    savedConcertIds:
+      persistedState.savedConcertIds && typeof persistedState.savedConcertIds === 'object'
+        ? persistedState.savedConcertIds
+        : {},
+    savedPodcastIds:
+      persistedState.savedPodcastIds && typeof persistedState.savedPodcastIds === 'object'
+        ? persistedState.savedPodcastIds
+        : {},
     hubclips: currentState.hubclips,
     liveHistory: Array.isArray(persistedState.liveHistory)
       ? persistedState.liveHistory
@@ -281,6 +333,53 @@ export const useAppStore = create(
       notifications: MOCK_NOTIFICATIONS,
       taggedPeople: DEFAULT_TAGGED_PEOPLE,
       songs: MOCK_SONGS,
+      concerts: MOCK_CONCERTS,
+      concertBookings: MOCK_CONCERT_BOOKING_HISTORY,
+      concertReminders: {
+        'vconcert-starlight-pop-online': true,
+      },
+      concertParticipants: {
+        'vconcert-neon-orbit-live': [
+          {
+            id: 'part_alex_rivers',
+            name: 'Alex Rivers',
+            handle: '@alexrivers',
+            avatar: PROFILE_AVATARS.alex,
+            status: 'accepted',
+            role: 'co-host',
+            permissions: { canChat: true, canSpeak: true, canInvite: true },
+            invitedAt: '2026-12-21T07:30:00.000Z',
+          },
+          {
+            id: 'part_maya_patel',
+            name: 'Maya Patel',
+            handle: '@mayapatel',
+            avatar: PROFILE_AVATARS.maya,
+            status: 'accepted',
+            role: 'listener',
+            permissions: { canChat: true, canSpeak: false, canInvite: false },
+            invitedAt: '2026-12-21T07:35:00.000Z',
+          },
+          {
+            id: 'part_elena_rostova',
+            name: 'Elena Rostova',
+            handle: '@elenarostova',
+            avatar: PROFILE_AVATARS.elena,
+            status: 'invited',
+            role: 'listener',
+            permissions: { canChat: true, canSpeak: false, canInvite: false },
+            invitedAt: '2026-12-21T07:45:00.000Z',
+          },
+        ],
+      },
+      podcasts: MOCK_PODCASTS,
+      musicSessions: MOCK_MUSIC_SESSIONS,
+      musicSessionParticipants: MOCK_MUSIC_SESSION_PARTICIPANTS,
+      jamMusicMuted: false,
+      likedPodcasts: {},
+      savedMusicIds: {},
+      savedConcertIds: {},
+      savedPodcastIds: {},
       liveHistory: MOCK_LIVE_HISTORY,
       archivedItems: MOCK_ARCHIVED_ITEMS,
       activityHistory: MOCK_ACTIVITY_HISTORY,
@@ -304,6 +403,13 @@ export const useAppStore = create(
         })),
 
       setThemeMode: (mode) => set({ themeMode: mode }),
+
+      setJamMusicMuted: (muted) => set({ jamMusicMuted: Boolean(muted) }),
+
+      toggleJamMusicMuted: () =>
+        set((state) => ({
+          jamMusicMuted: !state.jamMusicMuted,
+        })),
 
       updateSettings: (patch) =>
         set((state) => ({
@@ -559,6 +665,45 @@ export const useAppStore = create(
           };
         }),
 
+      ensureDirectChat: (person) => {
+        if (!person?.name) return null;
+        const cleanName = person.name.trim();
+        const lower = cleanName.toLowerCase();
+        let resolvedId = null;
+
+        set((state) => {
+          const existingList = state.chats || [];
+          const found = existingList.find(
+            (c) =>
+              (!c.isGroup && person.chatId && c.id === person.chatId) ||
+              (!c.isGroup && c.name?.toLowerCase() === lower)
+          );
+          if (found) {
+            resolvedId = found.id;
+            return state;
+          }
+
+          const newId = `chat_dm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          resolvedId = newId;
+          const newChat = {
+            id: newId,
+            name: cleanName,
+            avatar: person.avatar || '',
+            status: 'Online',
+            time: 'Just now',
+            lastMessage: 'Started a private chat',
+            unreadCount: 0,
+            isGroup: false,
+            messages: [],
+          };
+          return {
+            chats: [newChat, ...existingList],
+          };
+        });
+
+        return resolvedId;
+      },
+
       toggleJoinBubble: (communityName) =>
         set((state) => ({
           joinedBubbles: {
@@ -584,6 +729,327 @@ export const useAppStore = create(
             n.id === id ? { ...n, isUnread: false } : n
           ),
         })),
+
+      addNotification: (notification) =>
+        set((state) => ({
+          notifications: [notification, ...(state.notifications || [])],
+        })),
+
+      // Jam Virtual Concerts: Slot Bookings (Duplicate-Safe), Reminders & Shares
+      bookConcertSlot: (booking) => {
+        let didCommit = false;
+        set((state) => {
+          const existing = (state.concertBookings || []).find(
+            (b) =>
+              b.concertId === booking.concertId &&
+              b.userId === booking.userId &&
+              b.status !== 'cancelled'
+          );
+          if (existing) {
+            return state;
+          }
+          const targetConcert = (state.concerts || []).find((c) => c.id === booking.concertId);
+          if (!targetConcert || (targetConcert.bookedSlots || 0) >= (targetConcert.totalSlots || 0)) {
+            return state;
+          }
+          didCommit = true;
+          return {
+            concertBookings: [booking, ...(state.concertBookings || [])],
+            concerts: (state.concerts || []).map((concert) =>
+              concert.id === booking.concertId
+                ? {
+                    ...concert,
+                    bookedSlots: Math.min(concert.totalSlots, (concert.bookedSlots || 0) + 1),
+                  }
+                : concert
+            ),
+            concertReminders: {
+              ...(state.concertReminders || {}),
+              [booking.concertId]: true,
+            },
+          };
+        });
+        return didCommit;
+      },
+
+      cancelConcertSlot: (bookingId) =>
+        set((state) => {
+          const target = (state.concertBookings || []).find((b) => b.id === bookingId);
+          if (!target || target.status === 'cancelled') return state;
+          return {
+            concertBookings: (state.concertBookings || []).map((b) =>
+              b.id === bookingId ? { ...b, status: 'cancelled' } : b
+            ),
+            concerts: (state.concerts || []).map((concert) =>
+              concert.id === target.concertId
+                ? {
+                    ...concert,
+                    bookedSlots: Math.max(0, (concert.bookedSlots || 0) - 1),
+                  }
+                : concert
+            ),
+          };
+        }),
+
+      toggleConcertReminder: (concertId) => {
+        let isNowReminded = false;
+        set((state) => {
+          const prev = Boolean(state.concertReminders?.[concertId]);
+          isNowReminded = !prev;
+          return {
+            concertReminders: {
+              ...(state.concertReminders || {}),
+              [concertId]: isNowReminded,
+            },
+          };
+        });
+        return isNowReminded;
+      },
+
+      incrementConcertShare: (concertId) =>
+        set((state) => ({
+          concerts: (state.concerts || []).map((concert) =>
+            concert.id === concertId
+              ? { ...concert, sharesCount: (concert.sharesCount || 0) + 1 }
+              : concert
+          ),
+        })),
+
+      // Virtual Concert Participants (Add / Invite / Accept / Remove)
+      addConcertParticipants: (concertId, people = []) =>
+        set((state) => {
+          const prevList = state.concertParticipants?.[concertId] || [];
+          const existingKeys = new Set(
+            prevList.map((p) => (p.handle || p.name || '').toLowerCase())
+          );
+          const additions = people.filter((person) => {
+            const key = (person.handle || person.name || '').toLowerCase();
+            if (!key || existingKeys.has(key)) return false;
+            existingKeys.add(key);
+            return true;
+          });
+          if (additions.length === 0) return state;
+          return {
+            concertParticipants: {
+              ...(state.concertParticipants || {}),
+              [concertId]: [...additions, ...prevList],
+            },
+          };
+        }),
+
+      updateConcertParticipantStatus: (concertId, participantId, status) =>
+        set((state) => {
+          const prevList = state.concertParticipants?.[concertId] || [];
+          if (!prevList.some((p) => p.id === participantId)) return state;
+          return {
+            concertParticipants: {
+              ...(state.concertParticipants || {}),
+              [concertId]: prevList.map((p) =>
+                p.id === participantId ? { ...p, status } : p
+              ),
+            },
+          };
+        }),
+
+      updateConcertParticipantPermissions: (concertId, participantId, patch) =>
+        set((state) => {
+          const prevList = state.concertParticipants?.[concertId] || [];
+          if (!prevList.some((p) => p.id === participantId)) return state;
+          return {
+            concertParticipants: {
+              ...(state.concertParticipants || {}),
+              [concertId]: prevList.map((p) => {
+                if (p.id !== participantId) return p;
+                const currentPerms = p.permissions || {
+                  canChat: true,
+                  canSpeak: false,
+                  canInvite: false,
+                };
+                return {
+                  ...p,
+                  ...(patch.role ? { role: patch.role } : {}),
+                  ...(patch.status ? { status: patch.status } : {}),
+                  ...(patch.permissions
+                    ? { permissions: { ...currentPerms, ...patch.permissions } }
+                    : {}),
+                };
+              }),
+            },
+          };
+        }),
+
+      removeConcertParticipant: (concertId, participantId) =>
+        set((state) => {
+          const prevList = state.concertParticipants?.[concertId] || [];
+          return {
+            concertParticipants: {
+              ...(state.concertParticipants || {}),
+              [concertId]: prevList.filter((p) => p.id !== participantId),
+            },
+          };
+        }),
+
+      // Duplicate-proof Save toggles for Music, Virtual Concerts & Podcasts
+      toggleSaveMusic: (songId) => {
+        if (!songId) return false;
+        let isNowSaved = false;
+        set((state) => {
+          const prev = { ...(state.savedMusicIds || {}) };
+          if (prev[songId]) {
+            delete prev[songId];
+            isNowSaved = false;
+          } else {
+            prev[songId] = true;
+            isNowSaved = true;
+          }
+          return { savedMusicIds: prev };
+        });
+        return isNowSaved;
+      },
+
+      toggleSaveConcert: (concertId) => {
+        if (!concertId) return false;
+        let isNowSaved = false;
+        set((state) => {
+          const prev = { ...(state.savedConcertIds || {}) };
+          if (prev[concertId]) {
+            delete prev[concertId];
+            isNowSaved = false;
+          } else {
+            prev[concertId] = true;
+            isNowSaved = true;
+          }
+          return { savedConcertIds: prev };
+        });
+        return isNowSaved;
+      },
+
+      toggleSavePodcast: (podcastId) => {
+        if (!podcastId) return false;
+        let isNowSaved = false;
+        set((state) => {
+          const prev = { ...(state.savedPodcastIds || {}) };
+          if (prev[podcastId]) {
+            delete prev[podcastId];
+            isNowSaved = false;
+          } else {
+            prev[podcastId] = true;
+            isNowSaved = true;
+          }
+          return { savedPodcastIds: prev };
+        });
+        return isNowSaved;
+      },
+
+      // Jam Podcasts: Create, Like & Share
+      addPodcast: (podcast) =>
+        set((state) => ({
+          podcasts: [podcast, ...(state.podcasts || [])],
+        })),
+
+      toggleLikePodcast: (podcastId) => {
+        let isNowLiked = false;
+        set((state) => {
+          const alreadyLiked = Boolean(state.likedPodcasts?.[podcastId]);
+          isNowLiked = !alreadyLiked;
+          return {
+            likedPodcasts: {
+              ...(state.likedPodcasts || {}),
+              [podcastId]: isNowLiked,
+            },
+            podcasts: (state.podcasts || []).map((pod) =>
+              pod.id === podcastId
+                ? {
+                    ...pod,
+                    likesCount: Math.max(0, (pod.likesCount || 0) + (isNowLiked ? 1 : -1)),
+                  }
+                : pod
+            ),
+          };
+        });
+        return isNowLiked;
+      },
+
+      incrementPodcastShare: (podcastId) =>
+        set((state) => ({
+          podcasts: (state.podcasts || []).map((pod) =>
+            pod.id === podcastId
+              ? { ...pod, sharesCount: (pod.sharesCount || 0) + 1 }
+              : pod
+          ),
+        })),
+
+      // Jam Virtual Music Sessions: Create, Active Track & Participants
+      addMusicSession: (sessionItem) =>
+        set((state) => ({
+          musicSessions: [sessionItem, ...(state.musicSessions || [])],
+        })),
+
+      updateMusicSessionTrack: (sessionId, trackId) =>
+        set((state) => ({
+          musicSessions: (state.musicSessions || []).map((s) =>
+            s.id === sessionId ? { ...s, activeTrackId: trackId } : s
+          ),
+        })),
+
+      addMusicSessionParticipants: (sessionId, people = []) =>
+        set((state) => {
+          const prevList = state.musicSessionParticipants?.[sessionId] || [];
+          const existingKeys = new Set(
+            prevList.map((p) => (p.handle || p.name || '').toLowerCase())
+          );
+          const additions = people.filter((person) => {
+            const key = (person.handle || person.name || '').toLowerCase();
+            if (!key || existingKeys.has(key)) return false;
+            existingKeys.add(key);
+            return true;
+          });
+          if (additions.length === 0) return state;
+          return {
+            musicSessionParticipants: {
+              ...(state.musicSessionParticipants || {}),
+              [sessionId]: [...additions, ...prevList],
+            },
+          };
+        }),
+
+      updateMusicSessionParticipantPermissions: (sessionId, participantId, patch) =>
+        set((state) => {
+          const prevList = state.musicSessionParticipants?.[sessionId] || [];
+          if (!prevList.some((p) => p.id === participantId)) return state;
+          return {
+            musicSessionParticipants: {
+              ...(state.musicSessionParticipants || {}),
+              [sessionId]: prevList.map((p) => {
+                if (p.id !== participantId) return p;
+                const currentPerms = p.permissions || {
+                  canChat: true,
+                  canSpeak: false,
+                  canInvite: false,
+                };
+                return {
+                  ...p,
+                  ...(patch.role ? { role: patch.role } : {}),
+                  ...(patch.status ? { status: patch.status } : {}),
+                  ...(patch.permissions
+                    ? { permissions: { ...currentPerms, ...patch.permissions } }
+                    : {}),
+                };
+              }),
+            },
+          };
+        }),
+
+      removeMusicSessionParticipant: (sessionId, participantId) =>
+        set((state) => {
+          const prevList = state.musicSessionParticipants?.[sessionId] || [];
+          return {
+            musicSessionParticipants: {
+              ...(state.musicSessionParticipants || {}),
+              [sessionId]: prevList.filter((p) => p.id !== participantId),
+            },
+          };
+        }),
 
       // Profile Tagged People
       addTaggedPerson: (person) =>
@@ -658,8 +1124,8 @@ export const useAppStore = create(
         })),
     }),
     {
-      name: 'hi-hubble-web-store-v3',
-      version: 3,
+      name: 'hi-hubble-web-store-v4',
+      version: 4,
       merge: mergePersistedState,
       partialize: (state) => ({
         themeMode: state.themeMode,
@@ -686,6 +1152,17 @@ export const useAppStore = create(
         hubbedByUsers: state.hubbedByUsers,
         blockedUsers: state.blockedUsers,
         restrictedUsers: state.restrictedUsers,
+        concerts: state.concerts,
+        concertBookings: state.concertBookings,
+        concertReminders: state.concertReminders,
+        concertParticipants: state.concertParticipants,
+        podcasts: state.podcasts,
+        musicSessions: state.musicSessions,
+        musicSessionParticipants: state.musicSessionParticipants,
+        likedPodcasts: state.likedPodcasts,
+        savedMusicIds: state.savedMusicIds,
+        savedConcertIds: state.savedConcertIds,
+        savedPodcastIds: state.savedPodcastIds,
       }),
     }
   )

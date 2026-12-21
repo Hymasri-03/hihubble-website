@@ -62,14 +62,19 @@ function formatCurrentTime() {
     .toLowerCase();
 }
 
+const EMPTY_ARRAY = Object.freeze([]);
+const EMPTY_OBJECT = Object.freeze({});
+
 export default function ChatInboxPage() {
   const navigate = useNavigate();
   const showToast = useToastStore((s) => s.showToast);
 
-  const chats = useAppStore((s) => s.chats || []);
+  const rawChats = useAppStore((s) => s.chats);
+  const chats = rawChats || EMPTY_ARRAY;
   const currentUser = useAppStore((s) => s.currentUser);
   const session = useAppStore((s) => s.session);
-  const userDirectory = useAppStore((s) => s.userDirectory || {});
+  const rawUserDirectory = useAppStore((s) => s.userDirectory);
+  const userDirectory = rawUserDirectory || EMPTY_OBJECT;
 
   const [activeChatId, setActiveChatId] = useState(null);
   const [filterTab, setFilterTab] = useState('all');

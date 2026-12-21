@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   BarChart2,
   Bookmark,
+  ChevronLeft,
+  ChevronRight,
   Heart,
   MessageCircle,
   MoreHorizontal,
@@ -37,6 +39,8 @@ function renderCaptionWithHashtags(caption = '', tags = []) {
   );
 }
 
+const EMPTY_OBJECT = Object.freeze({});
+
 export function BuzzFeedView({
   posts = [],
   likedPosts = {},
@@ -51,11 +55,33 @@ export function BuzzFeedView({
   const navigate = useNavigate();
   const showToast = useToastStore((s) => s.showToast);
 
-  const followedAuthors = useAppStore((s) => s.followedAuthors || {});
-  const userDirectory = useAppStore((s) => s.userDirectory || {});
+  const rawFollowedAuthors = useAppStore((s) => s.followedAuthors);
+  const rawUserDirectory = useAppStore((s) => s.userDirectory);
+  const followedAuthors = rawFollowedAuthors || EMPTY_OBJECT;
+  const userDirectory = rawUserDirectory || EMPTY_OBJECT;
   const session = useAppStore((s) => s.session);
 
   const [pendingHub, setPendingHub] = useState({});
+  const suggestedScrollRef = useRef(null);
+
+  useEffect(() => {
+    const el = suggestedScrollRef.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
+        e.preventDefault();
+        el.scrollBy({ left: e.deltaY, behavior: 'auto' });
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  const handleScrollSuggested = (direction) => {
+    const el = suggestedScrollRef.current;
+    if (!el) return;
+    el.scrollBy({ left: direction * 220, behavior: 'smooth' });
+  };
 
   const handleToggleHub = async (user) => {
     if (!user?.name || pendingHub[user.name]) return;
@@ -212,32 +238,55 @@ export function BuzzFeedView({
         aria-label="Suggested for You"
         className="border-b border-hubble-purpleBorder/60 bg-hubble-purpleBg/35 px-4 py-4 dark:border-cosmic-border dark:bg-cosmic-elevated/35"
       >
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <h2 className="font-display text-sm font-bold text-hubble-textPrimary dark:text-white">
             Suggested for You
           </h2>
-          <button
-            type="button"
-            onClick={() => navigate('/search')}
-            className="focus-ring rounded-md text-xs font-semibold text-hubble-primary hover:underline dark:text-cosmic-accent"
-          >
-            See All
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-1 sm:flex">
+              <button
+                type="button"
+                onClick={() => handleScrollSuggested(-1)}
+                aria-label="Scroll suggested users left"
+                className="focus-ring flex h-6 w-6 items-center justify-center rounded-full border border-hubble-purpleBorder bg-white text-hubble-primary transition-colors hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:bg-cosmic-surface dark:text-cosmic-accent"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleScrollSuggested(1)}
+                aria-label="Scroll suggested users right"
+                className="focus-ring flex h-6 w-6 items-center justify-center rounded-full border border-hubble-purpleBorder bg-white text-hubble-primary transition-colors hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:bg-cosmic-surface dark:text-cosmic-accent"
+              >
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('/search')}
+              className="focus-ring rounded-md text-xs font-semibold text-hubble-primary hover:underline dark:text-cosmic-accent"
+            >
+              See All
+            </button>
+          </div>
         </div>
 
-        <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-none">
+        <div
+          ref={suggestedScrollRef}
+          className="flex flex-nowrap items-stretch gap-3 overflow-x-auto overflow-y-hidden scroll-smooth snap-x snap-mandatory touch-pan-x overscroll-x-contain pb-1 scrollbar-none"
+        >
           {MOCK_SUGGESTED_USERS.map((user) => {
             const isHubbed = Boolean(followedAuthors[user.name]);
             const liveCount = userDirectory[user.name]?.hubbedCount;
             const hubbersLabel =
               typeof liveCount === 'number'
-                ? `${liveCount.toLocaleString()} Hubbers`
+                ? `${liveCount.toLocaleString()} Hubbing`
                 : user.followersText;
 
             return (
               <div
                 key={user.id}
-                className="flex w-[124px] shrink-0 flex-col items-center rounded-2xl border border-hubble-purpleBorder/80 bg-white px-3 py-3 text-center shadow-[0_2px_8px_rgba(124,58,237,0.06)] dark:border-cosmic-border dark:bg-cosmic-surface"
+                className="flex w-[128px] shrink-0 snap-start flex-col items-center justify-between rounded-2xl border border-hubble-purpleBorder/80 bg-white px-3 py-3 text-center shadow-[0_2px_8px_rgba(124,58,237,0.06)] dark:border-cosmic-border dark:bg-cosmic-surface"
               >
                 <Avatar
                   src={user.avatar}

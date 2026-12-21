@@ -1,8 +1,9 @@
+import { PROFILE_AVATARS } from './avatars';
+
 const CURRENT_USER_MEMBER = {
   id: 'me',
   name: 'You',
-  avatar:
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+  avatar: PROFILE_AVATARS.hymasri,
   isAdmin: true,
   isOnline: true,
 };
@@ -25,22 +26,19 @@ export const MOCK_CHATS = [
       {
         id: 'c3',
         name: 'Alex Rivers',
-        avatar:
-          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+        avatar: PROFILE_AVATARS.alex,
         isOnline: true,
       },
       {
         id: 'c4',
         name: 'Jamie Sun',
-        avatar:
-          'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
+        avatar: PROFILE_AVATARS.jamie,
         isOnline: false,
       },
       {
         id: 'c5',
         name: 'Sarah Chen',
-        avatar:
-          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+        avatar: PROFILE_AVATARS.sarah,
         isOnline: true,
       },
     ],
@@ -49,8 +47,7 @@ export const MOCK_CHATS = [
         id: 'gm1',
         sender: 'other',
         senderName: 'Sarah Chen',
-        senderAvatar:
-          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+        senderAvatar: PROFILE_AVATARS.sarah,
         text: 'Hey team! Just uploaded the new story teasers ✨',
         time: '11:10 am',
       },
@@ -58,7 +55,7 @@ export const MOCK_CHATS = [
         id: 'gm2',
         sender: 'user',
         senderName: 'You',
-        text: 'Looks awesome! Joining the Jam room right after.',
+        text: 'Looks awesome! Joining the music room right after.',
         time: '11:15 am',
         read: true,
       },
@@ -66,8 +63,7 @@ export const MOCK_CHATS = [
         id: 'gm3',
         sender: 'other',
         senderName: 'Alex Rivers',
-        senderAvatar:
-          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+        senderAvatar: PROFILE_AVATARS.alex,
         text: 'Ready for tonight’s livestream drop? 🚀',
         time: '11:24 am',
       },
@@ -75,8 +71,8 @@ export const MOCK_CHATS = [
   },
   {
     id: 'g2',
-    name: 'Late Night Jam Crew',
-    shortName: 'Late Night Ja...',
+    name: 'Late Night Music Crew',
+    shortName: 'Late Night Mu...',
     isGroup: true,
     groupEmoji: '🎵',
     avatar:
@@ -90,22 +86,19 @@ export const MOCK_CHATS = [
       {
         id: 'c2',
         name: 'Musireddy Anjali',
-        avatar:
-          'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80',
+        avatar: PROFILE_AVATARS.anjali,
         isOnline: false,
       },
       {
         id: 'c3',
         name: 'Alex Rivers',
-        avatar:
-          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+        avatar: PROFILE_AVATARS.alex,
         isOnline: true,
       },
       {
         id: 'c6',
         name: 'Marcus',
-        avatar:
-          'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
+        avatar: PROFILE_AVATARS.marcus,
         isOnline: true,
       },
     ],
@@ -114,8 +107,7 @@ export const MOCK_CHATS = [
         id: 'gm4',
         sender: 'other',
         senderName: 'Musireddy Anjali',
-        senderAvatar:
-          'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80',
+        senderAvatar: PROFILE_AVATARS.anjali,
         text: 'Midnight Chai is on repeat right now 💜',
         time: '10:35 am',
       },
@@ -123,8 +115,7 @@ export const MOCK_CHATS = [
         id: 'gm5',
         sender: 'other',
         senderName: 'Marcus',
-        senderAvatar:
-          'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
+        senderAvatar: PROFILE_AVATARS.marcus,
         text: 'Queueing Slow Orbit next 🎧',
         time: '10:42 am',
       },
@@ -145,8 +136,7 @@ export const MOCK_CHATS = [
     id: 'c3',
     name: 'Alex Rivers',
     shortName: 'Alex Rivers',
-    avatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+    avatar: PROFILE_AVATARS.alex,
     status: 'Online',
     time: '9:15 am',
     lastMessage: 'Loved your latest Hubclip! 🔥',

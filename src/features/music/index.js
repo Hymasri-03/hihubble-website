@@ -1,3 +1,11 @@
 export { MusicBadge } from './MusicBadge';
 export { MusicPickerModal } from './MusicPickerModal';
-export { stopActiveAudio, toggleAudioClip, subscribeAudioState } from './audioController';
+export {
+  isAudioMuted,
+  setAudioMuted,
+  stopActiveAudio,
+  subscribeAudioMute,
+  subscribeAudioState,
+  toggleAudioClip,
+  toggleAudioMuted,
+} from './audioController';

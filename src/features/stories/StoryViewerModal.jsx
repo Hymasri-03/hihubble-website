@@ -12,6 +12,10 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
   const [progress, setProgress] = useState(0);
   const videoRef = useRef(null);
   const preloadedUrlsRef = useRef(new Set());
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const onSelectGroupRef = useRef(onSelectGroup);
+  onSelectGroupRef.current = onSelectGroup;
 
   // Maintain exact StoriesBar order (Your Story first if it has stories, then others with stories)
   const playableGroups = useMemo(() => {
@@ -95,17 +99,17 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
     // Current user's last story finished -> atomically transition to next user's first story
     if (currentGroupIndex >= 0 && currentGroupIndex < playableGroups.length - 1) {
       const nextGroup = playableGroups[currentGroupIndex + 1];
-      if (nextGroup && onSelectGroup) {
+      if (nextGroup && onSelectGroupRef.current) {
         setCursor({ groupId: nextGroup.id, index: 0 });
         setProgress(0);
-        onSelectGroup(nextGroup);
+        onSelectGroupRef.current(nextGroup);
         return;
       }
     }
 
     // All users' stories completed -> close viewer cleanly
-    onClose();
-  }, [group, index, currentGroupIndex, playableGroups, onSelectGroup, onClose]);
+    onCloseRef.current?.();
+  }, [group, index, currentGroupIndex, playableGroups]);
 
   const goPrev = useCallback(() => {
     if (!group) return;
@@ -120,14 +124,14 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
     // At first story of current user -> atomically transition to previous user's last story
     if (currentGroupIndex > 0) {
       const prevGroup = playableGroups[currentGroupIndex - 1];
-      if (prevGroup && onSelectGroup) {
+      if (prevGroup && onSelectGroupRef.current) {
         const lastIdx = Math.max(0, prevGroup.stories.length - 1);
         setCursor({ groupId: prevGroup.id, index: lastIdx });
         setProgress(0);
-        onSelectGroup(prevGroup);
+        onSelectGroupRef.current(prevGroup);
       }
     }
-  }, [group, index, currentGroupIndex, playableGroups, onSelectGroup]);
+  }, [group, index, currentGroupIndex, playableGroups]);
 
   // Mark story viewed when it becomes active
   useEffect(() => {
@@ -166,7 +170,7 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
     const handleKey = (e) => {
       if (e.key === 'Escape') {
         stopActiveAudio();
-        onClose();
+        onCloseRef.current?.();
       } else if (e.key === 'ArrowRight') {
         goNext();
       } else if (e.key === 'ArrowLeft') {
@@ -175,7 +179,7 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [group, onClose, goNext, goPrev]);
+  }, [group, goNext, goPrev]);
 
   if (!group || !currentStory) return null;
 

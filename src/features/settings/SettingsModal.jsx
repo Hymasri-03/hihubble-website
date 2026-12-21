@@ -31,10 +31,9 @@ import {
   UserX,
   X,
 } from 'lucide-react';
-import { authService, profileService } from '@/services';
-import { useAppStore, useToastStore } from '@/store';
+import { authService, mediaUploadService } from '@/services';
+import { useAppStore, useToastStore, useUploadStore } from '@/store';
 import { Badge, Button, EmptyState, Input, Switch } from '@/components/ui';
-import { createLocalMediaUrl } from '@/utils/format';
 
 function formatCompactDuration(seconds = 0) {
   const mins = Math.floor(Math.max(0, seconds) / 60);
@@ -50,8 +49,8 @@ const FAQ_ITEMS = [
     a: 'Tap Create Hub, New Post, or Add Story, then press Add Music to search songs, preview audio, choose a specific clip section, and pick a sticker style for Stories.',
   },
   {
-    q: 'What are Hubbers and Hubbies?',
-    a: 'Hubbers are people following your cosmic universe, and Hubbies are creators and friends you follow.',
+    q: 'What are Hubbing and Hubbers?',
+    a: 'Hubbing are people who follow you, and Hubbers are people you follow.',
   },
   {
     q: 'How does Guest Mode work?',
@@ -63,6 +62,8 @@ const FAQ_ITEMS = [
   },
 ];
 
+const EMPTY_ARRAY = Object.freeze([]);
+
 export function SettingsModal({
   open = true,
   embedded = false,
@@ -72,27 +73,36 @@ export function SettingsModal({
 }) {
   const navigate = useNavigate();
   const avatarFileRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const showToast = useToastStore((s) => s.showToast);
 
   const themeMode = useAppStore((s) => s.themeMode);
   const toggleTheme = useAppStore((s) => s.toggleTheme);
   const currentUser = useAppStore((s) => s.currentUser);
+  const session = useAppStore((s) => s.session);
+  const avatarUpload = useUploadStore((s) => s.avatarUpload);
   const settings = useAppStore((s) => s.settings);
   const updateSettings = useAppStore((s) => s.updateSettings);
-  const archivedItems = useAppStore((s) => s.archivedItems || []);
+  const rawArchivedItems = useAppStore((s) => s.archivedItems);
+  const archivedItems = rawArchivedItems || EMPTY_ARRAY;
   const restoreArchivedItem = useAppStore((s) => s.restoreArchivedItem);
   const deleteArchivedItem = useAppStore((s) => s.deleteArchivedItem);
-  const activityHistory = useAppStore((s) => s.activityHistory || []);
+  const rawActivityHistory = useAppStore((s) => s.activityHistory);
+  const activityHistory = rawActivityHistory || EMPTY_ARRAY;
   const clearActivityHistory = useAppStore((s) => s.clearActivityHistory);
   const removeActivityItem = useAppStore((s) => s.removeActivityItem);
   const screenTime = useAppStore((s) => s.screenTime);
   const resetTodayScreenTime = useAppStore((s) => s.resetTodayScreenTime);
-  const liveHistory = useAppStore((s) => s.liveHistory || []);
+  const rawLiveHistory = useAppStore((s) => s.liveHistory);
+  const liveHistory = rawLiveHistory || EMPTY_ARRAY;
   const deleteLiveSession = useAppStore((s) => s.deleteLiveSession);
-  const blockedUsers = useAppStore((s) => s.blockedUsers || []);
+  const rawBlockedUsers = useAppStore((s) => s.blockedUsers);
+  const blockedUsers = rawBlockedUsers || EMPTY_ARRAY;
   const addBlockedUser = useAppStore((s) => s.addBlockedUser);
   const removeBlockedUser = useAppStore((s) => s.removeBlockedUser);
-  const restrictedUsers = useAppStore((s) => s.restrictedUsers || []);
+  const rawRestrictedUsers = useAppStore((s) => s.restrictedUsers);
+  const restrictedUsers = rawRestrictedUsers || EMPTY_ARRAY;
   const addRestrictedUser = useAppStore((s) => s.addRestrictedUser);
   const removeRestrictedUser = useAppStore((s) => s.removeRestrictedUser);
 
@@ -117,20 +127,39 @@ export function SettingsModal({
         } else if (subScreen !== 'main') {
           setSubScreen('main');
         } else {
-          onClose?.();
+          onCloseRef.current?.();
         }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, embedded, subScreen, confirmAction, onClose]);
+  }, [open, embedded, subScreen, confirmAction]);
 
-  const handleAvatarChange = async (e) => {
+  const handleAvatarChange = (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const url = createLocalMediaUrl(file);
-    await profileService.updateProfile({ avatarUrl: url });
-    showToast('Avatar updated!', 'success');
+    if (!session || session.isGuest) {
+      showToast('Guest mode is read-only', 'error', 'Sign in to change your avatar.');
+      return;
+    }
+    if (!file.type.startsWith('image/')) {
+      showToast('Please select an image file', 'error');
+      return;
+    }
+    mediaUploadService.uploadAvatarInBackground({
+      source: file,
+      maskId: null,
+      onComplete: (result) => {
+        showToast(
+          result?.deduplicated ? 'Avatar is already up to date!' : 'Avatar updated!',
+          'success'
+        );
+      },
+      onError: () => {
+        showToast('Could not upload avatar', 'error');
+      },
+    });
   };
 
   const handleSettingToggle = (key, val, label) => {
@@ -170,15 +199,51 @@ export function SettingsModal({
       <div className="pb-4">
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-hubble-purpleBorder/80 bg-[#FBF9FF] p-3 dark:border-cosmic-border dark:bg-cosmic-elevated/70">
           <div className="flex min-w-0 items-center gap-3">
-            <img
-              src={currentUser.avatarUrl}
-              alt={currentUser.name}
-              className="h-11 w-11 shrink-0 rounded-full object-cover ring-2 ring-hubble-purpleBorder dark:ring-cosmic-border"
-            />
+            <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-full ring-2 ring-hubble-purpleBorder dark:ring-cosmic-border">
+              <img
+                src={avatarUpload.previewUrl || currentUser.avatarUrl}
+                alt={currentUser.name}
+                className="h-full w-full object-cover"
+              />
+              {(avatarUpload.status === 'optimizing' || avatarUpload.status === 'uploading') && (
+                <div
+                  role="status"
+                  aria-label={`Uploading avatar ${avatarUpload.progress}%`}
+                  className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#140C2C]/55"
+                >
+                  <svg className="h-8 w-8 -rotate-90" viewBox="0 0 36 36" aria-hidden="true">
+                    <circle
+                      cx="18"
+                      cy="18"
+                      r="14"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.28)"
+                      strokeWidth="3.5"
+                    />
+                    <circle
+                      cx="18"
+                      cy="18"
+                      r="14"
+                      fill="none"
+                      stroke="#C4A8FF"
+                      strokeWidth="3.5"
+                      strokeLinecap="round"
+                      strokeDasharray={87.96}
+                      strokeDashoffset={87.96 - (87.96 * avatarUpload.progress) / 100}
+                      className="transition-[stroke-dashoffset] duration-150 ease-out"
+                    />
+                  </svg>
+                </div>
+              )}
+            </div>
             <div className="min-w-0">
               <p className="text-sm font-bold text-[#1E1438] dark:text-white">Avatar</p>
               <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                Upload or change your public avatar
+                {avatarUpload.status === 'optimizing'
+                  ? 'Optimizing image...'
+                  : avatarUpload.status === 'uploading'
+                    ? `Uploading avatar (${avatarUpload.progress}%)...`
+                    : 'Upload or change your public avatar'}
               </p>
             </div>
           </div>
@@ -195,7 +260,9 @@ export function SettingsModal({
             leftIcon={<Camera className="h-3.5 w-3.5" />}
             onClick={() => avatarFileRef.current?.click()}
           >
-            Change Avatar
+            {avatarUpload.status === 'optimizing' || avatarUpload.status === 'uploading'
+              ? `${avatarUpload.progress}%`
+              : 'Change Avatar'}
           </Button>
         </div>
       </div>
@@ -330,7 +397,7 @@ export function SettingsModal({
           id: 'notifications',
           icon: Bell,
           title: 'Notifications',
-          subtitle: 'Push alerts, likes, comments & new hubbers',
+          subtitle: 'Push alerts, likes, comments & new Hubbing',
           onClick: () => setSubScreen('notifications'),
         },
         {
@@ -468,7 +535,7 @@ export function SettingsModal({
       return (
         <div className="space-y-3">
           {[
-            { key: 'privateHubs', label: 'Private Hubs', desc: 'Only approved hubbers can view your Hubs' },
+            { key: 'privateHubs', label: 'Private Hubs', desc: 'Only approved Hubbing can view your Hubs' },
             { key: 'hdUploads', label: 'HD Uploads', desc: 'Upload photos and videos in highest quality' },
             { key: 'allowRemixes', label: 'Allow Remixes', desc: 'Let creators remix your public Hubclips' },
             { key: 'autoSaveGallery', label: 'Auto-save to Gallery', desc: 'Save captured moments locally' },
@@ -752,7 +819,7 @@ export function SettingsModal({
           {[
             { key: 'pushEnabled', label: 'Push Notifications', desc: 'Enable alerts across Hi-Hubble' },
             { key: 'likesAlerts', label: 'Likes & Buzzes', desc: 'When hubbers like or buzz your Hubs' },
-            { key: 'newFollowers', label: 'New Hubbers', desc: 'When someone follows or accepts your request' },
+            { key: 'newFollowers', label: 'New Hubbing', desc: 'When someone follows you or accepts your request' },
             { key: 'clipUpdates', label: 'Hubclips Updates', desc: 'Trending clips from followed creators' },
             { key: 'messageNotifications', label: 'Direct Messages', desc: 'Alerts for DMs and group chats' },
           ].map((item) => (

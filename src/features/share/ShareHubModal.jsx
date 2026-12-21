@@ -30,19 +30,26 @@ function formatCurrentTime() {
     .toLowerCase();
 }
 
+const EMPTY_ARRAY = Object.freeze([]);
+const EMPTY_OBJECT = Object.freeze({});
+
 export function ShareHubModal({ post, onClose }) {
   const showToast = useToastStore((s) => s.showToast);
 
-  const chats = useAppStore((s) => s.chats || []);
+  const rawChats = useAppStore((s) => s.chats);
+  const chats = rawChats || EMPTY_ARRAY;
   const currentUser = useAppStore((s) => s.currentUser);
   const session = useAppStore((s) => s.session);
-  const savedPostIds = useAppStore((s) => s.savedPostIds || {});
+  const rawSavedPostIds = useAppStore((s) => s.savedPostIds);
+  const savedPostIds = rawSavedPostIds || EMPTY_OBJECT;
 
   const [sentChatIds, setSentChatIds] = useState({});
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
   const dragStartYRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     setSentChatIds({});
@@ -53,11 +60,11 @@ export function ShareHubModal({ post, onClose }) {
   useEffect(() => {
     if (!post) return;
     const handleKey = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current?.();
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [post, onClose]);
+  }, [post?.id]);
 
   if (!post) return null;
 

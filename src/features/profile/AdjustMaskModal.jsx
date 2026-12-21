@@ -10,7 +10,7 @@ import {
   UserSquare2,
   X,
 } from 'lucide-react';
-import { renderCroppedImageToDataUrl } from '@/utils/cropImage';
+import { renderCroppedImageAsync } from '@/utils/cropImage';
 
 export function AdjustMaskModal({ open, imageSrc, onClose, onSave }) {
   const [fitMode, setFitMode] = useState('fill'); // 'fit' | 'fill'
@@ -139,7 +139,7 @@ export function AdjustMaskModal({ open, imageSrc, onClose, onSave }) {
     try {
       const img = imgRef.current;
       const box = previewBoxRef.current;
-      const croppedUrl = renderCroppedImageToDataUrl({
+      const cropped = await renderCroppedImageAsync({
         imageElement: img,
         previewWidth: box?.clientWidth || 236,
         previewHeight: box?.clientHeight || 236,
@@ -150,11 +150,12 @@ export function AdjustMaskModal({ open, imageSrc, onClose, onSave }) {
         rotation,
         offset,
         backgroundColor: '#140E33',
-        quality: 0.92,
+        quality: 0.82,
+        maxBytes: 90 * 1024,
       });
-      await onSave(croppedUrl || imageSrc);
+      onSave(cropped || { fallbackSrc: imageSrc });
     } catch {
-      await onSave(imageSrc);
+      onSave({ fallbackSrc: imageSrc });
     } finally {
       setSaving(false);
     }
