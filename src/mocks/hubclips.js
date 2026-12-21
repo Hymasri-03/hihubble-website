@@ -1,11 +1,12 @@
+import { PROFILE_AVATARS } from './avatars';
+
 export const MOCK_HUBCLIPS = [
   {
     id: 'hub-1',
     shareId: 'HUB-98124',
     author: 'Alex Rivers',
     handle: '@alex_rivers',
-    avatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+    avatar: PROFILE_AVATARS.alex,
     isVerified: true,
     isFollowing: true,
     caption:
@@ -29,8 +30,7 @@ export const MOCK_HUBCLIPS = [
       {
         id: 'c1',
         author: 'Sarah Connor',
-        avatar:
-          'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
+        avatar: PROFILE_AVATARS.sarah,
         text: 'This shot is completely unreal!! 🤯 Which drone model?',
         timeAgo: '2h ago',
         likes: 142,
@@ -38,8 +38,7 @@ export const MOCK_HUBCLIPS = [
       {
         id: 'c2',
         author: 'David Kim',
-        avatar:
-          'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
+        avatar: PROFILE_AVATARS.david,
         text: 'The lighting gradient at 0:04 is 10/10 🔥',
         timeAgo: '4h ago',
         likes: 89,
@@ -51,8 +50,7 @@ export const MOCK_HUBCLIPS = [
     shareId: 'HUB-77219',
     author: 'Jamie Sun',
     handle: '@jamie_tech',
-    avatar:
-      'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
+    avatar: PROFILE_AVATARS.jamie,
     isVerified: true,
     isFollowing: false,
     caption:
@@ -76,8 +74,7 @@ export const MOCK_HUBCLIPS = [
       {
         id: 'c4',
         author: 'Marcus Chen',
-        avatar:
-          'https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?w=150&auto=format&fit=crop&q=80',
+        avatar: PROFILE_AVATARS.marcus,
         text: 'Clean architecture! What gesture library did you use? 🚀',
         timeAgo: '1h ago',
         likes: 95,
@@ -89,8 +86,7 @@ export const MOCK_HUBCLIPS = [
     shareId: 'HUB-33418',
     author: 'Maya Patel',
     handle: '@maya_travels',
-    avatar:
-      'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150&auto=format&fit=crop&q=80',
+    avatar: PROFILE_AVATARS.maya,
     isVerified: true,
     isFollowing: true,
     caption: 'Solar storm particles colliding with planetary shield. Full HD HubClip 🌌',

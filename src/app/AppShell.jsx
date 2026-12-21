@@ -6,6 +6,7 @@ import {
   Home,
   MessagesSquare,
   Moon,
+  Music2,
   Plus,
   Search,
   Send,
@@ -13,7 +14,7 @@ import {
   Sun,
   User,
 } from 'lucide-react';
-import { useAppStore } from '@/store';
+import { useAppStore, useUploadStore } from '@/store';
 import {
   Avatar,
   BackgroundDecorations,
@@ -34,9 +35,12 @@ export function AppShell({ children }) {
   const themeMode = useAppStore((s) => s.themeMode);
   const toggleTheme = useAppStore((s) => s.toggleTheme);
   const currentUser = useAppStore((s) => s.currentUser);
+  const avatarPreviewUrl = useUploadStore((s) => s.avatarUpload.previewUrl);
+  const effectiveAvatarUrl = avatarPreviewUrl || currentUser.avatarUrl;
   const session = useAppStore((s) => s.session);
   const notifications = useAppStore((s) => s.notifications);
   const chats = useAppStore((s) => s.chats);
+  const concerts = useAppStore((s) => s.concerts);
 
   const [createSheetOpen, setCreateSheetOpen] = useState(false);
   const [createMode, setCreateMode] = useState('post');
@@ -44,6 +48,7 @@ export function AppShell({ children }) {
 
   const unreadAlerts = (notifications || []).filter((n) => n?.isUnread).length;
   const unreadDms = (chats || []).reduce((sum, c) => sum + (c?.unreadCount || 0), 0);
+  const liveConcertCount = (concerts || []).filter((c) => c?.status === 'live').length;
 
   const sidebarItems = [
     {
@@ -68,6 +73,14 @@ export function AppShell({ children }) {
       icon: MessagesSquare,
       gradient: 'linear-gradient(135deg, #9FA8FF 0%, #5E60CE 100%)',
       shadow: 'shadow-[0_3px_10px_rgba(94,96,206,0.35)]',
+    },
+    {
+      to: '/jam',
+      label: 'Jam',
+      icon: Music2,
+      badgeCount: liveConcertCount,
+      gradient: 'linear-gradient(135deg, #C084FC 0%, #EC4899 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(236,72,153,0.32)]',
     },
     {
       to: '/chats',
@@ -129,6 +142,14 @@ export function AppShell({ children }) {
 
   const rightMobileTabs = [
     {
+      to: '/jam',
+      label: 'Jam',
+      icon: Music2,
+      badge: liveConcertCount,
+      gradient: 'linear-gradient(135deg, #C084FC 0%, #EC4899 100%)',
+      shadow: 'shadow-[0_3px_10px_rgba(236,72,153,0.32)]',
+    },
+    {
       to: '/chats',
       label: 'DMs',
       isDms: true,
@@ -153,8 +174,8 @@ export function AppShell({ children }) {
   };
 
   return (
-    <div className="relative min-h-screen text-hubble-textBody transition-colors duration-200 dark:text-cosmic-muted">
-      <BackgroundDecorations />
+    <div className="relative min-h-screen text-hubble-textBody dark:text-cosmic-muted">
+      <BackgroundDecorations staticMode={location.pathname === '/jam'} />
 
       {/* Mobile Top Header (<768px) */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-hubble-purpleBorder/80 bg-white/95 px-4 backdrop-blur-md dark:border-cosmic-border dark:bg-cosmic-bg/90 md:hidden">
@@ -256,7 +277,11 @@ export function AppShell({ children }) {
                           style={{ background: item.gradient }}
                         >
                           {item.isHubbing ? (
-                            <HubbingIcon className="h-3.5 w-5 shrink-0" color="#FFFFFF" />
+                            <HubbingIcon
+                              className="h-4 w-4 shrink-0"
+                              color="#FFFFFF"
+                              strokeWidth={2.2}
+                            />
                           ) : (
                             <Icon
                               className="h-3.5 w-3.5 shrink-0 text-white"
@@ -324,7 +349,7 @@ export function AppShell({ children }) {
               {({ isActive }) => (
                 <>
                   <Avatar
-                    src={currentUser.avatarUrl}
+                    src={effectiveAvatarUrl}
                     name={currentUser.name}
                     size="sm"
                     shape="rounded-square"
@@ -402,7 +427,7 @@ export function AppShell({ children }) {
                 style={{ background: tab.gradient }}
               >
                 {tab.isHubbing ? (
-                  <HubbingIcon className="h-3.5 w-5" color="#FFFFFF" />
+                  <HubbingIcon className="h-4 w-4" color="#FFFFFF" strokeWidth={2.2} />
                 ) : (
                   <Icon className="h-3.5 w-3.5 text-white" strokeWidth={2} aria-hidden="true" />
                 )}
@@ -438,7 +463,7 @@ export function AppShell({ children }) {
             >
               {tab.isProfile ? (
                 <Avatar
-                  src={currentUser.avatarUrl}
+                  src={effectiveAvatarUrl}
                   name={currentUser.name}
                   size="xs"
                   shape="circle"

@@ -5,7 +5,7 @@ export function Skeleton({ className }) {
     <div
       aria-hidden="true"
       className={cn(
-        'animate-pulse rounded-xl bg-hubble-purpleSoft/90 dark:bg-cosmic-elevated/80',
+        'rounded-xl bg-hubble-purpleSoft/85 dark:bg-cosmic-elevated/80',
         className
       )}
     />

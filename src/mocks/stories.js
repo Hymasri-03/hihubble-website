@@ -1,3 +1,5 @@
+import { PROFILE_AVATARS } from './avatars';
+
 const HOUR_MS = 60 * 60 * 1000;
 const now = Date.now();
 
@@ -5,14 +7,12 @@ export const MOCK_STORY_GROUPS = [
   {
     id: 'alex',
     name: 'Alex Rivers',
-    avatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+    avatar: PROFILE_AVATARS.alex,
     stories: [
       {
         id: 'alex-1',
         authorName: 'Alex Rivers',
-        authorAvatar:
-          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+        authorAvatar: PROFILE_AVATARS.alex,
         mediaUri:
           'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop&q=80',
         caption: 'The view from our team offsite was incredible! 🏔️✨',
@@ -37,8 +37,7 @@ export const MOCK_STORY_GROUPS = [
       {
         id: 'alex-2',
         authorName: 'Alex Rivers',
-        authorAvatar:
-          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+        authorAvatar: PROFILE_AVATARS.alex,
         mediaUri:
           'https://images.unsplash.com/photo-1469474968028-56623f02e42e?w=800&auto=format&fit=crop&q=80',
         caption: 'Sunset hike in the mountains 🌄',
@@ -51,14 +50,12 @@ export const MOCK_STORY_GROUPS = [
   {
     id: 'jamie',
     name: 'Jamie Sun',
-    avatar:
-      'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
+    avatar: PROFILE_AVATARS.jamie,
     stories: [
       {
         id: 'jamie-1',
         authorName: 'Jamie Sun',
-        authorAvatar:
-          'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
+        authorAvatar: PROFILE_AVATARS.jamie,
         mediaUri:
           'https://images.unsplash.com/photo-1515879218367-8466d910aaa4?w=800&auto=format&fit=crop&q=80',
         caption: 'Live coding session with the team 🚀💻',
@@ -71,14 +68,12 @@ export const MOCK_STORY_GROUPS = [
   {
     id: 'sarah',
     name: 'Sarah Chen',
-    avatar:
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+    avatar: PROFILE_AVATARS.sarah,
     stories: [
       {
         id: 'sarah-1',
         authorName: 'Sarah Chen',
-        authorAvatar:
-          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+        authorAvatar: PROFILE_AVATARS.sarah,
         mediaUri:
           'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=800&auto=format&fit=crop&q=80',
         caption: 'Weekend vibes in the city ☕🌸',
@@ -103,8 +98,7 @@ export const MOCK_STORY_GROUPS = [
       {
         id: 'sarah-2',
         authorName: 'Sarah Chen',
-        authorAvatar:
-          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+        authorAvatar: PROFILE_AVATARS.sarah,
         mediaUri:
           'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=800&auto=format&fit=crop&q=80',
         caption: 'Matcha latte art at my favorite spot 🍵✨',
@@ -117,16 +111,14 @@ export const MOCK_STORY_GROUPS = [
   {
     id: 'marcus',
     name: 'Marcus',
-    avatar:
-      'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
+    avatar: PROFILE_AVATARS.marcus,
     stories: [
       {
         id: 'marcus-1',
         authorName: 'Marcus',
-        authorAvatar:
-          'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
+        authorAvatar: PROFILE_AVATARS.marcus,
         mediaUri:
-          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=800&auto=format&fit=crop&q=80',
+          'https://images.unsplash.com/photo-1469474968028-56623f02e42e?w=800&auto=format&fit=crop&q=80',
         caption: 'Exploring new trails today 🌲🚵',
         timeAgo: '8h ago',
         createdAt: now - 8 * HOUR_MS,

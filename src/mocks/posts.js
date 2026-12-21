@@ -1,3 +1,5 @@
+import { PROFILE_AVATARS } from './avatars';
+
 export const MOCK_MOODS = [
   { id: 'trending', label: '# trending', isSpecial: true, color: '#6845FB', tags: [] },
   {
@@ -32,8 +34,7 @@ export const MOCK_POSTS = [
     id: 'post-1',
     authorName: 'Alex Rivers',
     handle: '@alex_rivers',
-    authorAvatar:
-      'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+    authorAvatar: PROFILE_AVATARS.alex,
     timeAgo: '10:30 AM',
     caption: 'The view from our team offsite was incredible! 🏔️',
     mediaUri:
@@ -69,8 +70,7 @@ export const MOCK_POSTS = [
         id: 'pc-1',
         authorName: 'Sarah Chen',
         authorHandle: '@sarah_c',
-        authorAvatar:
-          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+        authorAvatar: PROFILE_AVATARS.sarah,
         text: 'That mountain light is unreal! ✨',
         timeAgo: '18m ago',
         likes: 24,
@@ -79,8 +79,7 @@ export const MOCK_POSTS = [
         id: 'pc-2',
         authorName: 'Jamie Sun',
         authorHandle: '@jamie_codes',
-        authorAvatar:
-          'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
+        authorAvatar: PROFILE_AVATARS.jamie,
         text: 'Best offsite spot yet 🏔️🚀',
         timeAgo: '11m ago',
         likes: 15,
@@ -91,8 +90,7 @@ export const MOCK_POSTS = [
     id: 'post-2',
     authorName: 'Jamie Sun',
     handle: '@jamie_codes',
-    authorAvatar:
-      'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
+    authorAvatar: PROFILE_AVATARS.jamie,
     timeAgo: 'Yesterday at 8:45 PM',
     caption: 'Live coding session with the team 🚀',
     mediaUri:
@@ -114,8 +112,7 @@ export const MOCK_POSTS = [
         id: 'pc-3',
         authorName: 'Alex Rivers',
         authorHandle: '@alex_rivers',
-        authorAvatar:
-          'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+        authorAvatar: PROFILE_AVATARS.alex,
         text: 'Clean setup! Drop the keyboard spec 👀',
         timeAgo: '2h ago',
         likes: 31,
@@ -126,8 +123,7 @@ export const MOCK_POSTS = [
     id: 'post-3',
     authorName: 'Sarah Chen',
     handle: '@sarah_c',
-    authorAvatar:
-      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+    authorAvatar: PROFILE_AVATARS.sarah,
     timeAgo: '2h ago',
     caption: 'Matcha latte art & sunny weekend vibes ☕✨ #weekendvibes',
     mediaUri:
@@ -152,8 +148,7 @@ export const MOCK_POSTS = [
     id: 'post-4',
     authorName: 'Maya Patel',
     handle: '@maya_travels',
-    authorAvatar:
-      'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=150&auto=format&fit=crop&q=80',
+    authorAvatar: PROFILE_AVATARS.maya,
     timeAgo: '4h ago',
     caption: 'Neon reflections after midnight rain in Tokyo 🌧️🗼 #trending',
     mediaUri:

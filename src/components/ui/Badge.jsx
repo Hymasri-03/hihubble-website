@@ -10,6 +10,8 @@ const badgeStyles = {
     'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800',
   neutral:
     'bg-gray-100 text-gray-700 border-gray-200 dark:bg-cosmic-surfaceAlt dark:text-cosmic-muted dark:border-cosmic-border',
+  muted:
+    'bg-gray-100 text-gray-600 border-gray-200 dark:bg-cosmic-surfaceAlt dark:text-cosmic-muted dark:border-cosmic-border',
 };
 
 export function Badge({ children, variant = 'purple', className }) {

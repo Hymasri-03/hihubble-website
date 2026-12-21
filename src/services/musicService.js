@@ -24,4 +24,9 @@ export const musicService = {
       );
     });
   },
+
+  async toggleSaveSong(songId) {
+    await simulateNetworkDelay(150, 240);
+    return useAppStore.getState().toggleSaveMusic(songId);
+  },
 };

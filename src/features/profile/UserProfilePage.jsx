@@ -52,6 +52,8 @@ function pickCoverForUser(user, userPosts) {
   return FALLBACK_COVERS[hash % FALLBACK_COVERS.length];
 }
 
+const EMPTY_OBJECT = Object.freeze({});
+
 export default function UserProfilePage() {
   const { userId } = useParams();
   const navigate = useNavigate();
@@ -59,11 +61,15 @@ export default function UserProfilePage() {
 
   const session = useAppStore((s) => s.session);
   const currentUser = useAppStore((s) => s.currentUser);
-  const userDirectory = useAppStore((s) => s.userDirectory || {});
-  const followedAuthors = useAppStore((s) => s.followedAuthors || {});
-  const hubbedByUsers = useAppStore((s) => s.hubbedByUsers || []);
-  const hiddenPostIds = useAppStore((s) => s.hiddenPostIds || {});
-  const storePostsLength = useAppStore((s) => (s.posts || []).length);
+  const rawUserDirectory = useAppStore((s) => s.userDirectory);
+  const rawFollowedAuthors = useAppStore((s) => s.followedAuthors);
+  const rawHubbedByUsers = useAppStore((s) => s.hubbedByUsers);
+  const rawHiddenPostIds = useAppStore((s) => s.hiddenPostIds);
+  const userDirectory = rawUserDirectory || EMPTY_OBJECT;
+  const followedAuthors = rawFollowedAuthors || EMPTY_OBJECT;
+  const hubbedByUsers = rawHubbedByUsers || [];
+  const hiddenPostIds = rawHiddenPostIds || EMPTY_OBJECT;
+  const storePostsLength = useAppStore((s) => (s.posts ? s.posts.length : 0));
 
   const [loading, setLoading] = useState(true);
   const [profileData, setProfileData] = useState(null);

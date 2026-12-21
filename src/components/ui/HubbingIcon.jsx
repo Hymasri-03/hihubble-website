@@ -1,42 +1,20 @@
-export function HubbingIcon({ className = 'h-5 w-5', color = 'currentColor' }) {
-  const infinityPath =
-    'M18 10 C14.6 4.0 10.6 2.5 7.4 2.5 C3.8 2.5 2.0 5.6 2.0 10 C2.0 14.4 3.8 17.5 7.4 17.5 C10.6 17.5 14.6 16.0 18 10 C21.4 4.0 25.4 2.5 28.6 2.5 C32.2 2.5 34.0 5.6 34.0 10 C34.0 14.4 32.2 17.5 28.6 17.5 C25.4 17.5 21.4 16.0 18 10 Z';
-
+export function HubbingIcon({
+  className = 'h-[21px] w-[21px]',
+  color = 'currentColor',
+  strokeWidth = 1.9,
+}) {
   return (
     <svg
-      viewBox="0 0 36 20"
+      viewBox="0 0 24 24"
       fill="none"
+      stroke={color}
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
       className={className}
       aria-hidden="true"
     >
-      <path
-        d={infinityPath}
-        stroke={color}
-        strokeWidth="5.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d={infinityPath}
-        stroke="#E44C8C"
-        strokeWidth="3.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d={infinityPath}
-        stroke={color}
-        strokeWidth="3.2"
-        strokeDasharray="1.1 2.0"
-        strokeLinecap="butt"
-      />
-      <path
-        d={infinityPath}
-        stroke="#E44C8C"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z" />
     </svg>
   );
 }

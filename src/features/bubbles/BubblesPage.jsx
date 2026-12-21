@@ -232,6 +232,9 @@ function BubblePostCard({
   );
 }
 
+const EMPTY_ARRAY = Object.freeze([]);
+const EMPTY_OBJECT = Object.freeze({});
+
 export default function BubblesPage() {
   const navigate = useNavigate();
   const { communityId, postId } = useParams();
@@ -240,14 +243,22 @@ export default function BubblesPage() {
 
   const session = useAppStore((s) => s.session);
   const currentUser = useAppStore((s) => s.currentUser);
-  const userDirectory = useAppStore((s) => s.userDirectory || {});
-  const bubbles = useAppStore((s) => s.bubbles || []);
-  const joinedBubbles = useAppStore((s) => s.joinedBubbles || {});
-  const bubblePosts = useAppStore((s) => s.bubblePosts || []);
-  const bubblePostVotes = useAppStore((s) => s.bubblePostVotes || {});
-  const bubbleDebateVotes = useAppStore((s) => s.bubbleDebateVotes || {});
-  const chats = useAppStore((s) => s.chats || []);
-  const notifications = useAppStore((s) => s.notifications || []);
+  const rawUserDirectory = useAppStore((s) => s.userDirectory);
+  const rawBubbles = useAppStore((s) => s.bubbles);
+  const rawJoinedBubbles = useAppStore((s) => s.joinedBubbles);
+  const rawBubblePosts = useAppStore((s) => s.bubblePosts);
+  const rawBubblePostVotes = useAppStore((s) => s.bubblePostVotes);
+  const rawBubbleDebateVotes = useAppStore((s) => s.bubbleDebateVotes);
+  const rawChats = useAppStore((s) => s.chats);
+  const rawNotifications = useAppStore((s) => s.notifications);
+  const userDirectory = rawUserDirectory || EMPTY_OBJECT;
+  const bubbles = rawBubbles || EMPTY_ARRAY;
+  const joinedBubbles = rawJoinedBubbles || EMPTY_OBJECT;
+  const bubblePosts = rawBubblePosts || EMPTY_ARRAY;
+  const bubblePostVotes = rawBubblePostVotes || EMPTY_OBJECT;
+  const bubbleDebateVotes = rawBubbleDebateVotes || EMPTY_OBJECT;
+  const chats = rawChats || EMPTY_ARRAY;
+  const notifications = rawNotifications || EMPTY_ARRAY;
 
   const initialTabParam = searchParams.get('tab');
   const validTab = TABS.some((t) => t.id === initialTabParam) ? initialTabParam : 'your-bubbles';

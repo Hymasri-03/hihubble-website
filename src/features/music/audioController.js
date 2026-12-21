@@ -1,10 +1,16 @@
 let activeAudio = null;
 let activeKey = null;
 let stopTimer = null;
+let mutedState = false;
 const listeners = new Set();
+const muteListeners = new Set();
 
 function notify() {
   listeners.forEach((cb) => cb(activeKey));
+}
+
+function notifyMute() {
+  muteListeners.forEach((cb) => cb(mutedState));
 }
 
 export function subscribeAudioState(callback) {
@@ -12,6 +18,38 @@ export function subscribeAudioState(callback) {
   callback(activeKey);
   return () => {
     listeners.delete(callback);
+  };
+}
+
+export function isAudioMuted() {
+  return mutedState;
+}
+
+export function setAudioMuted(nextMuted) {
+  const normalized = Boolean(nextMuted);
+  if (activeAudio) {
+    try {
+      activeAudio.muted = normalized;
+    } catch {
+      // ignore mute errors
+    }
+  }
+  if (mutedState !== normalized) {
+    mutedState = normalized;
+    notifyMute();
+  }
+  return mutedState;
+}
+
+export function toggleAudioMuted() {
+  return setAudioMuted(!mutedState);
+}
+
+export function subscribeAudioMute(callback) {
+  muteListeners.add(callback);
+  callback(mutedState);
+  return () => {
+    muteListeners.delete(callback);
   };
 }
 
@@ -55,6 +93,7 @@ export function toggleAudioClip({
     try {
       const audio = new Audio(previewUrl);
       audio.crossOrigin = 'anonymous';
+      audio.muted = mutedState;
       activeAudio = audio;
 
       const seekAndPlay = () => {

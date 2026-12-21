@@ -148,8 +148,10 @@ export const profileService = {
     };
   },
 
-  async updateProfile(patch) {
-    await simulateNetworkDelay(350, 520);
+  async updateProfile(patch, options = {}) {
+    if (!options?.skipDelay) {
+      await simulateNetworkDelay(350, 520);
+    }
     useAppStore.getState().updateProfile(patch);
     return useAppStore.getState().currentUser;
   },

@@ -152,17 +152,17 @@ const SECTION_META = {
   },
   notifications: {
     title: 'Notifications',
-    subtitle: 'Hubbies requests, Buzzes, and story highlights',
+    subtitle: 'Hubbing requests, Buzzes, and story highlights',
     emptyTitle: 'No notifications yet.',
-    emptyDescription: 'New Hubbies requests and Buzz alerts will appear right here.',
+    emptyDescription: 'New Hubbing requests and Buzz alerts will appear right here.',
     emptyCta: 'Refresh Alerts',
     icon: Bell,
   },
   profile: {
     title: 'Profile',
-    subtitle: 'Hubs, Hubclips, Saved, Hubbers & Hubbies',
+    subtitle: 'Hubs, Hubclips, Saved, Hubbing & Hubbers',
     emptyTitle: 'No hubs shared yet.',
-    emptyDescription: 'Capture a moment or post an update to share with your hubbers!',
+    emptyDescription: 'Capture a moment or post an update to share with your Hubbing!',
     emptyCta: '+ Create First Hub',
     icon: User,
   },
@@ -176,6 +176,9 @@ const SECTION_META = {
   },
 };
 
+const EMPTY_ARRAY = Object.freeze([]);
+const EMPTY_OBJECT = Object.freeze({});
+
 export default function PhaseRouteView({ section }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -187,10 +190,11 @@ export default function PhaseRouteView({ section }) {
   const updateSettings = useAppStore((s) => s.updateSettings);
   const session = useAppStore((s) => s.session);
   const currentUser = useAppStore((s) => s.currentUser);
-  const userDirectory = useAppStore((s) => s.userDirectory || {});
-  const storePostsCount = useAppStore((s) => (s.posts || []).length);
+  const rawUserDirectory = useAppStore((s) => s.userDirectory);
+  const userDirectory = rawUserDirectory || EMPTY_OBJECT;
+  const storePostsCount = useAppStore((s) => (s.posts ? s.posts.length : 0));
   const storeStoriesCount = useAppStore((s) =>
-    (s.storyGroups || []).reduce((acc, g) => acc + (g?.stories?.length || 0), 0)
+    s.storyGroups ? s.storyGroups.reduce((acc, g) => acc + (g?.stories?.length || 0), 0) : 0
   );
   const likedPosts = useAppStore((s) => s.likedPosts);
   const likedClips = useAppStore((s) => s.likedClips || {});
@@ -200,37 +204,50 @@ export default function PhaseRouteView({ section }) {
   const hiddenPostIds = useAppStore((s) => s.hiddenPostIds || {});
   const blockedUsers = useAppStore((s) => s.blockedUsers || []);
   const joinedBubbles = useAppStore((s) => s.joinedBubbles);
-  const followedAuthors = useAppStore((s) => s.followedAuthors || {});
-  const hubbedByUsers = useAppStore((s) => s.hubbedByUsers || []);
-  const storePosts = useAppStore((s) => s.posts || []);
-  const storeHubClips = useAppStore((s) => s.hubclips || []);
+  const rawFollowedAuthors = useAppStore((s) => s.followedAuthors);
+  const rawHubbedByUsers = useAppStore((s) => s.hubbedByUsers);
+  const rawStorePosts = useAppStore((s) => s.posts);
+  const rawStoreHubClips = useAppStore((s) => s.hubclips);
+  const followedAuthors = rawFollowedAuthors || EMPTY_OBJECT;
+  const hubbedByUsers = rawHubbedByUsers || EMPTY_ARRAY;
+  const storePosts = rawStorePosts || EMPTY_ARRAY;
+  const storeHubClips = rawStoreHubClips || EMPTY_ARRAY;
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [feedTab, setFeedTab] = useState('for-you');
   const [tabTransitionDir, setTabTransitionDir] = useState('right');
   const [profileTab, setProfileTab] = useState('hubs');
 
   const tabScrollPosRef = useRef({ 'for-you': 0, following: 0, buzz: 0 });
+  const loadedSectionsRef = useRef({});
 
-  const [posts, setPosts] = useState([]);
-  const [storyGroups, setStoryGroups] = useState([]);
+  const [posts, setPosts] = useState(() => useAppStore.getState().posts || EMPTY_ARRAY);
+  const [storyGroups, setStoryGroups] = useState(
+    () => useAppStore.getState().storyGroups || EMPTY_ARRAY
+  );
   const [activeStoryGroup, setActiveStoryGroup] = useState(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerMode, setComposerMode] = useState('post');
 
-  const [clips, setClips] = useState([]);
+  const [clips, setClips] = useState(() => useAppStore.getState().hubclips || EMPTY_ARRAY);
   const [activeClipIndex, setActiveClipIndex] = useState(0);
   const [clipMuted, setClipMuted] = useState(true);
-  const [bubbles, setBubbles] = useState([]);
-  const [chats, setChats] = useState([]);
-  const [activeChatId, setActiveChatId] = useState(null);
+  const [bubbles, setBubbles] = useState(() => useAppStore.getState().bubbles || EMPTY_ARRAY);
+  const [chats, setChats] = useState(() => useAppStore.getState().chats || EMPTY_ARRAY);
+  const [activeChatId, setActiveChatId] = useState(
+    () => useAppStore.getState().chats?.[0]?.id || null
+  );
   const [chatDraft, setChatDraft] = useState('');
-  const [notifications, setNotifications] = useState([]);
+  const [notifications, setNotifications] = useState(
+    () => useAppStore.getState().notifications || EMPTY_ARRAY
+  );
   const [searchQuery, setSearchQuery] = useState(() =>
     section === 'search' ? searchParams.get('q') || '' : ''
   );
-  const [liveHistory, setLiveHistory] = useState([]);
+  const [liveHistory, setLiveHistory] = useState(
+    () => useAppStore.getState().liveHistory || EMPTY_ARRAY
+  );
   const [pendingFollow, setPendingFollow] = useState({});
   const [heartBurst, setHeartBurst] = useState(null);
   const [commentsPostId, setCommentsPostId] = useState(null);
@@ -246,8 +263,23 @@ export default function PhaseRouteView({ section }) {
   const meta = SECTION_META[section] || SECTION_META.home;
   const Icon = meta.icon;
 
-  const loadSectionData = useCallback(async () => {
-    setLoading(true);
+  const loadSectionData = useCallback(async ({ silent = false } = {}) => {
+    const storeState = useAppStore.getState();
+    const hasCachedData =
+      loadedSectionsRef.current[section] ||
+      (section === 'home' && (storeState.posts?.length > 0 || storeState.storyGroups?.length > 0)) ||
+      (section === 'search' && storeState.posts?.length > 0) ||
+      (section === 'profile' && storeState.posts?.length > 0) ||
+      (section === 'hubbing' && storeState.hubclips?.length > 0) ||
+      (section === 'bubbles' && storeState.bubbles?.length > 0) ||
+      (section === 'chats' && storeState.chats?.length > 0) ||
+      (section === 'notifications' && storeState.notifications?.length > 0) ||
+      (section === 'settings' && storeState.liveHistory?.length > 0) ||
+      section === 'auth';
+
+    if (!silent && !hasCachedData) {
+      setLoading(true);
+    }
     setLoadError(null);
     try {
       if (section === 'home') {
@@ -266,7 +298,7 @@ export default function PhaseRouteView({ section }) {
       } else if (section === 'hubbing') {
         const list = await hubclipService.getHubClips();
         setClips(list);
-        setActiveClipIndex(0);
+        setActiveClipIndex((prev) => (prev < list.length ? prev : 0));
       } else if (section === 'bubbles') {
         const list = await bubbleService.getCommunities();
         setBubbles(list);
@@ -283,6 +315,7 @@ export default function PhaseRouteView({ section }) {
       } else {
         await postService.getMoods();
       }
+      loadedSectionsRef.current[section] = true;
     } catch {
       const msg = 'Unable to load data right now. Please try again.';
       setLoadError(msg);
@@ -316,8 +349,8 @@ export default function PhaseRouteView({ section }) {
   };
 
   useEffect(() => {
-    loadSectionData();
-  }, [loadSectionData, storePostsCount, storeStoriesCount]);
+    loadSectionData({ silent: Boolean(loadedSectionsRef.current[section]) });
+  }, [loadSectionData, section, storePostsCount, storeStoriesCount]);
 
   useEffect(() => {
     if (section === 'home') {
@@ -770,14 +803,14 @@ export default function PhaseRouteView({ section }) {
             <EmptyState
               icon={<Camera className="h-7 w-7" />}
               title={
-                feedTab === 'following' ? 'Not following anyone yet.' : meta.emptyTitle
+                feedTab === 'following' ? 'No Hubbers yet.' : meta.emptyTitle
               }
               description={
                 feedTab === 'following'
-                  ? 'Follow friends and creators to see their cosmic updates here!'
+                  ? 'Connect with friends and creators to see their cosmic updates here!'
                   : meta.emptyDescription
               }
-              actionLabel={feedTab === 'following' ? '+ Follow Hubbies' : meta.emptyCta}
+              actionLabel={feedTab === 'following' ? '+ Discover Hubbers' : meta.emptyCta}
               onAction={() => {
                 if (feedTab === 'following') {
                   handleSwitchFeedTab('for-you');
@@ -1701,13 +1734,13 @@ export default function PhaseRouteView({ section }) {
                   <p className="font-display text-lg font-bold text-hubble-textPrimary dark:text-white">
                     {hubbedByUsers.length}
                   </p>
-                  <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">Hubbers</p>
+                  <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">Hubbing</p>
                 </div>
                 <div>
                   <p className="font-display text-lg font-bold text-hubble-textPrimary dark:text-white">
                     {Object.values(followedAuthors).filter(Boolean).length}
                   </p>
-                  <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">Hubbies</p>
+                  <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">Hubbers</p>
                 </div>
               </div>
 
