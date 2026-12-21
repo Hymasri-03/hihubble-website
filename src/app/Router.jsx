@@ -9,6 +9,7 @@ const UserProfilePage = lazy(() => import('@/features/profile/UserProfilePage'))
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const ChatInboxPage = lazy(() => import('@/features/chats/ChatInboxPage'));
 const BubblesPage = lazy(() => import('@/features/bubbles/BubblesPage'));
+const HubbingFeedPage = lazy(() => import('@/features/hubbing/HubbingFeedPage'));
 const ShareHubbsPage = lazy(() => import('@/features/stories/ShareHubbsPage'));
 
 function RouteLoadingFallback() {
@@ -50,7 +51,7 @@ export function AppRouter() {
               <Routes>
                 <Route path="/" element={<PhaseRouteView section="home" />} />
                 <Route path="/auth" element={<PhaseRouteView section="auth" />} />
-                <Route path="/hubbing" element={<PhaseRouteView section="hubbing" />} />
+                <Route path="/hubbing" element={<HubbingFeedPage />} />
                 <Route path="/bubbles" element={<BubblesPage />} />
                 <Route path="/bubbles/post/:postId" element={<BubblesPage />} />
                 <Route path="/bubbles/:communityId" element={<BubblesPage />} />

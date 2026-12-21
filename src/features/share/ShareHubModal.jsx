@@ -12,6 +12,7 @@ import {
 import { chatService, postService, storyService } from '@/services';
 import { useAppStore, useToastStore } from '@/store';
 import { Avatar } from '@/components/ui';
+import { resolveLiveAuthor } from '@/utils/authorProfile';
 
 function isChatOnline(chat) {
   if (!chat) return false;
@@ -61,9 +62,13 @@ export function ShareHubModal({ post, onClose }) {
 
   if (!post) return null;
 
+  const userDirectory = useAppStore.getState().userDirectory || {};
+  const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
+  const postAuthorName = liveAuthor.name;
+
   const isSaved = Boolean(savedPostIds[post.id]);
   const shareUrl = `${window.location.origin}/?post=${post.id}`;
-  const shareText = `${post.authorName}: ${post.caption || 'Check out this Hub on HiHubble!'}`;
+  const shareText = `${postAuthorName}: ${post.caption || 'Check out this Hub on HiHubble!'}`;
 
   const guardGuestWrite = () => {
     if (!session || session.isGuest) {
@@ -81,7 +86,7 @@ export function ShareHubModal({ post, onClose }) {
       id: `msg_share_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       sender: 'user',
       senderName: currentUser?.name || 'You',
-      text: `Shared ${post.authorName}'s Hub: ${post.caption || shareUrl}`,
+      text: `Shared ${postAuthorName}'s Hub: ${post.caption || shareUrl}`,
       mediaUri: post.isVideo ? post.videoUrl || post.mediaUri : post.mediaUri || '',
       isVideo: Boolean(post.isVideo && post.videoUrl),
       time: formatCurrentTime(),
@@ -141,7 +146,7 @@ export function ShareHubModal({ post, onClose }) {
       } else if (platform === 'more') {
         if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
           await navigator.share({
-            title: `${post.authorName} on HiHubble`,
+            title: `${postAuthorName} on HiHubble`,
             text: post.caption || 'Check out this Hub on HiHubble!',
             url: shareUrl,
           });
@@ -165,13 +170,14 @@ export function ShareHubModal({ post, onClose }) {
     try {
       await storyService.addStory({
         id: `story_share_${now}`,
+        authorId: currentUser?.id,
         authorName: currentUser?.name || 'You',
         authorAvatar: currentUser?.avatarUrl || '',
         mediaUri: storyMedia,
         isVideo: Boolean(post.isVideo && post.videoUrl),
         caption: post.caption
-          ? `Shared from ${post.authorName}: ${post.caption}`
-          : `Shared ${post.authorName}'s Hub`,
+          ? `Shared from ${postAuthorName}: ${post.caption}`
+          : `Shared ${postAuthorName}'s Hub`,
         timeAgo: 'Just now',
         createdAt: now,
         expiresAt: now + 24 * 60 * 60 * 1000,

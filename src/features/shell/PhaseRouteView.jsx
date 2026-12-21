@@ -14,6 +14,7 @@ import {
   LogOut,
   MessageCircle,
   MessageSquare,
+  MoreVertical,
   Plus,
   RefreshCw,
   Search,
@@ -53,9 +54,13 @@ import { CreateHubModal } from '@/features/create/CreateHubModal';
 import { BuzzFeedView } from '@/features/buzz/BuzzFeedView';
 import { MusicBadge } from '@/features/music';
 import { ShareHubModal } from '@/features/share/ShareHubModal';
+import { PostOptionsMenuModal } from '@/features/posts/PostOptionsMenuModal';
 import { StoriesBar } from '@/features/stories/StoriesBar';
 import { StoryViewerModal } from '@/features/stories/StoryViewerModal';
-import { formatCompactCount } from '@/utils/format';
+import { formatCompactCount, getExactCommentCount } from '@/utils/format';
+import { getUserProfilePath } from '@/utils/profileNav';
+import { getDynamicHubberCount } from '@/utils/hubCounts';
+import { resolveLiveAuthor } from '@/utils/authorProfile';
 
 const FLOATING_HEARTS = [
   { id: 'fh1', anim: 'animate-love-float-1', size: 'h-4 w-4', color: '#FF3B8A', delay: '0ms', offset: '-left-1 top-0' },
@@ -85,7 +90,7 @@ function FloatingLoveHearts({ large = false }) {
 
 const FEED_TABS = [
   { id: 'for-you', label: 'For you' },
-  { id: 'following', label: 'Following' },
+  { id: 'following', label: 'Hubber' },
   { id: 'buzz', label: 'Buzz' },
 ];
 
@@ -188,12 +193,17 @@ export default function PhaseRouteView({ section }) {
     (s.storyGroups || []).reduce((acc, g) => acc + (g?.stories?.length || 0), 0)
   );
   const likedPosts = useAppStore((s) => s.likedPosts);
+  const likedClips = useAppStore((s) => s.likedClips || {});
+  const savedClipIds = useAppStore((s) => s.savedClipIds || {});
   const buzzedPosts = useAppStore((s) => s.buzzedPosts);
   const savedPostIds = useAppStore((s) => s.savedPostIds);
+  const hiddenPostIds = useAppStore((s) => s.hiddenPostIds || {});
+  const blockedUsers = useAppStore((s) => s.blockedUsers || []);
   const joinedBubbles = useAppStore((s) => s.joinedBubbles);
   const followedAuthors = useAppStore((s) => s.followedAuthors || {});
   const hubbedByUsers = useAppStore((s) => s.hubbedByUsers || []);
   const storePosts = useAppStore((s) => s.posts || []);
+  const storeHubClips = useAppStore((s) => s.hubclips || []);
 
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -224,8 +234,11 @@ export default function PhaseRouteView({ section }) {
   const [pendingFollow, setPendingFollow] = useState({});
   const [heartBurst, setHeartBurst] = useState(null);
   const [commentsPostId, setCommentsPostId] = useState(null);
+  const [commentsClipId, setCommentsClipId] = useState(null);
   const [commentDraft, setCommentDraft] = useState('');
   const [sharePostId, setSharePostId] = useState(null);
+  const [shareClipId, setShareClipId] = useState(null);
+  const [menuPostId, setMenuPostId] = useState(null);
 
   const lastTapRef = useRef({ postId: null, time: 0 });
   const heartTimerRef = useRef(null);
@@ -308,17 +321,23 @@ export default function PhaseRouteView({ section }) {
 
   useEffect(() => {
     if (section === 'home') {
+      const blockedSet = new Set(blockedUsers.map((h) => h.toLowerCase()));
+      const visiblePosts = storePosts.filter(
+        (p) =>
+          !hiddenPostIds[p.id] &&
+          !blockedSet.has((p.handle || '').toLowerCase())
+      );
       if (feedTab === 'following') {
         setPosts(
-          storePosts.filter((p) => Boolean(followedAuthors[p.authorName]) || p.isUserCreated)
+          visiblePosts.filter((p) => Boolean(followedAuthors[p.authorName]) || p.isUserCreated)
         );
       } else if (feedTab === 'buzz') {
-        setPosts(storePosts.filter((p) => p.isTrendingBuzz));
+        setPosts(visiblePosts.filter((p) => p.isTrendingBuzz));
       } else {
-        setPosts(storePosts);
+        setPosts(visiblePosts);
       }
     }
-  }, [section, feedTab, followedAuthors, storePosts]);
+  }, [section, feedTab, followedAuthors, storePosts, hiddenPostIds, blockedUsers]);
 
   useEffect(() => {
     return () => {
@@ -424,15 +443,49 @@ export default function PhaseRouteView({ section }) {
     }
   };
 
+  const handleLikeClip = async (clipId) => {
+    if (guardGuestWrite()) return;
+    const wasLiked = Boolean(likedClips[clipId]);
+    if (!wasLiked) {
+      triggerHeartBurst(clipId, 'button');
+    }
+    try {
+      await hubclipService.toggleLike(clipId);
+    } catch {
+      showToast('Could not update like', 'error');
+    }
+  };
+
+  const handleDoubleTapLikeClip = async (clipId) => {
+    if (guardGuestWrite()) return;
+    triggerHeartBurst(clipId, 'doubletap');
+    try {
+      await hubclipService.likeOnce(clipId);
+    } catch {
+      showToast('Could not update like', 'error');
+    }
+  };
+
+  const handleSaveClip = async (clipId) => {
+    if (guardGuestWrite()) return;
+    try {
+      await hubclipService.toggleSave(clipId);
+    } catch {
+      showToast('Could not update bookmark', 'error');
+    }
+  };
+
   const handleAddComment = async (e) => {
     e.preventDefault();
     if (guardGuestWrite()) return;
-    if (!commentsPostId) return;
+    if (!commentsPostId && !commentsClipId) return;
     const text = commentDraft.trim();
     if (!text) return;
 
     const newComment = {
       id: `pc_${Date.now()}`,
+      authorId: currentUser?.id,
+      isCurrentUser: true,
       authorName: currentUser?.name || 'You',
       authorHandle: currentUser?.handle || '@you',
       authorAvatar: currentUser?.avatarUrl || '',
@@ -442,8 +495,11 @@ export default function PhaseRouteView({ section }) {
     };
     setCommentDraft('');
     try {
-      await postService.addComment(commentsPostId, newComment);
-      showToast('Comment posted', 'success');
+      if (commentsClipId) {
+        await hubclipService.addComment(commentsClipId, newComment);
+      } else {
+        await postService.addComment(commentsPostId, newComment);
+      }
     } catch {
       showToast('Could not post comment', 'error');
     }
@@ -526,7 +582,8 @@ export default function PhaseRouteView({ section }) {
     }
   };
 
-  const activeClip = clips[activeClipIndex] || null;
+  const liveClips = storeHubClips.length > 0 ? storeHubClips : clips;
+  const activeClip = liveClips[activeClipIndex] || null;
   const activeChat = chats.find((c) => c.id === activeChatId) || null;
   const savedPostsList = posts.filter((p) => Boolean(savedPostIds[p.id]));
   const userCreatedHubs = posts.filter((p) => p.isUserCreated);
@@ -707,6 +764,7 @@ export default function PhaseRouteView({ section }) {
               onSavePost={handleSavePost}
               onOpenComments={(postId) => setCommentsPostId(postId)}
               onOpenShare={(postId) => setSharePostId(postId)}
+              onOpenMenu={(postId) => setMenuPostId(postId)}
             />
           ) : posts.length === 0 ? (
             <EmptyState
@@ -734,7 +792,8 @@ export default function PhaseRouteView({ section }) {
               const isLiked = Boolean(likedPosts[post.id]);
               const isBuzzed = Boolean(buzzedPosts[post.id]);
               const isSaved = Boolean(savedPostIds[post.id]);
-              const authorProfileId = resolveAuthorProfileId(post.authorName, post.handle, post);
+              const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
+              const authorProfileId = resolveAuthorProfileId(liveAuthor.name, liveAuthor.handle, post);
               const handleOpenAuthorProfile = (e) => {
                 e.stopPropagation();
                 navigate(`/profile/${encodeURIComponent(authorProfileId)}`);
@@ -745,12 +804,12 @@ export default function PhaseRouteView({ section }) {
                     <button
                       type="button"
                       onClick={handleOpenAuthorProfile}
-                      aria-label={`View ${post.authorName}'s profile`}
+                      aria-label={`View ${liveAuthor.name}'s profile`}
                       className="focus-ring shrink-0 rounded-2xl transition-transform hover:scale-[1.03]"
                     >
                       <Avatar
-                        src={post.authorAvatar}
-                        name={post.authorName}
+                        src={liveAuthor.avatar}
+                        name={liveAuthor.name}
                         size="md"
                         shape="rounded-square"
                         ring
@@ -762,7 +821,7 @@ export default function PhaseRouteView({ section }) {
                         onClick={handleOpenAuthorProfile}
                         className="focus-ring block max-w-full truncate rounded text-left text-sm font-bold text-hubble-textPrimary hover:text-hubble-primary hover:underline dark:text-white dark:hover:text-cosmic-accent"
                       >
-                        {post.authorName}
+                        {liveAuthor.name}
                       </button>
                       <div className="flex items-center gap-1 truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
                         <button
@@ -770,12 +829,23 @@ export default function PhaseRouteView({ section }) {
                           onClick={handleOpenAuthorProfile}
                           className="focus-ring truncate rounded hover:text-hubble-primary hover:underline dark:hover:text-cosmic-accent"
                         >
-                          {post.handle}
+                          {liveAuthor.handle}
                         </button>
                         <span className="shrink-0">· {post.timeAgo}</span>
                       </div>
                     </div>
                     {post.isTrendingBuzz && <Badge variant="pink">Trending Buzz</Badge>}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMenuPostId(post.id);
+                      }}
+                      aria-label="Post options"
+                      className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
+                    >
+                      <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                    </button>
                   </div>
 
                   {/* Attached Music Bar (Song Title, Artist & Playable Clip Portion) */}
@@ -857,7 +927,7 @@ export default function PhaseRouteView({ section }) {
                         >
                           <MessageCircle className="h-6 w-6 text-white" strokeWidth={2} />
                           <span className="text-[11px] font-bold leading-none text-white">
-                            {formatCompactCount(post.commentsCount || 0)}
+                            {getExactCommentCount(post)}
                           </span>
                         </button>
 
@@ -954,7 +1024,7 @@ export default function PhaseRouteView({ section }) {
                         >
                           <MessageCircle className="h-6 w-6 text-white" strokeWidth={2} />
                           <span className="text-[11px] font-bold leading-none text-white">
-                            {formatCompactCount(post.commentsCount || 0)}
+                            {getExactCommentCount(post)}
                           </span>
                         </button>
 
@@ -1008,7 +1078,7 @@ export default function PhaseRouteView({ section }) {
                           leftIcon={<MessageCircle className="h-3.5 w-3.5" />}
                           onClick={() => setCommentsPostId(post.id)}
                         >
-                          {formatCompactCount(post.commentsCount || 0)}
+                          {getExactCommentCount(post)}
                         </Button>
                         <Button
                           size="sm"
@@ -1077,23 +1147,17 @@ export default function PhaseRouteView({ section }) {
                     if (pendingFollow[activeClip.author]) return;
                     setPendingFollow((prev) => ({ ...prev, [activeClip.author]: true }));
                     try {
-                      const nowFollowing = await postService.toggleFollow(activeClip.author, {
+                      await postService.toggleFollow(activeClip.author, {
                         handle: activeClip.handle,
                         avatar: activeClip.avatar,
                         isVerified: activeClip.isVerified,
                       });
-                      showToast(
-                        nowFollowing
-                          ? `Connected with ${activeClip.author}`
-                          : `Disconnected from ${activeClip.author}`,
-                        'success'
-                      );
                     } finally {
                       setPendingFollow((prev) => ({ ...prev, [activeClip.author]: false }));
                     }
                   }}
                 >
-                  {followedAuthors[activeClip.author] ? 'Connected' : 'Connect'}
+                  {followedAuthors[activeClip.author] ? 'Hubbers' : 'Hub'}
                 </Button>
                 <button
                   type="button"
@@ -1106,7 +1170,10 @@ export default function PhaseRouteView({ section }) {
               </div>
             </div>
 
-            <div className="relative overflow-hidden rounded-2xl bg-cosmic-bg">
+            <div
+              onDoubleClick={() => handleDoubleTapLikeClip(activeClip.id)}
+              className="relative overflow-hidden rounded-2xl bg-cosmic-bg select-none"
+            >
               <video
                 key={activeClip.id}
                 src={activeClip.videoUri}
@@ -1117,6 +1184,103 @@ export default function PhaseRouteView({ section }) {
                 loop
                 className="aspect-[9/12] max-h-[480px] w-full object-cover"
               />
+
+              {/* Double-Tap Love Hearts Animation */}
+              {heartBurst?.postId === activeClip.id && heartBurst.source === 'doubletap' && (
+                <div
+                  key={heartBurst.key}
+                  className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+                >
+                  <div className="relative flex h-20 w-20 items-center justify-center">
+                    <Heart className="animate-doubletap-heart h-20 w-20 fill-[#EF4444] text-[#EF4444] drop-shadow-[0_8px_24px_rgba(0,0,0,0.45)]" />
+                    <FloatingLoveHearts large />
+                  </div>
+                </div>
+              )}
+
+              {/* Vertical Right-Side Engagement Actions (Like, Comment, Share, Save) */}
+              {(() => {
+                const isClipLiked = Boolean(likedClips[activeClip.id]);
+                const isClipSaved = Boolean(savedClipIds[activeClip.id]);
+                return (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    className="absolute right-3 top-1/2 z-10 flex -translate-y-1/2 flex-col items-center gap-3.5"
+                  >
+                    <button
+                      type="button"
+                      aria-label={isClipLiked ? 'Unlike HubClip' : 'Like HubClip'}
+                      onClick={() => handleLikeClip(activeClip.id)}
+                      className="focus-ring relative flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                    >
+                      {heartBurst?.postId === activeClip.id && (
+                        <FloatingLoveHearts key={`clip-btn-${heartBurst.key}`} />
+                      )}
+                      <Heart
+                        className={
+                          isClipLiked
+                            ? `h-6 w-6 fill-[#EF4444] text-[#EF4444] ${
+                                heartBurst?.postId === activeClip.id ? 'animate-heart-pop' : ''
+                              }`
+                            : 'h-6 w-6 text-white'
+                        }
+                        strokeWidth={2}
+                      />
+                      <span className="text-[11px] font-bold leading-none text-white">
+                        {formatCompactCount(activeClip.likesCount || 0)}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Open HubClip comments"
+                      onClick={() => {
+                        setCommentsPostId(null);
+                        setCommentsClipId(activeClip.id);
+                      }}
+                      className="focus-ring flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                    >
+                      <MessageCircle className="h-6 w-6 text-white" strokeWidth={2} />
+                      <span className="text-[11px] font-bold leading-none text-white">
+                        {getExactCommentCount(activeClip)}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Share HubClip"
+                      onClick={() => {
+                        setSharePostId(null);
+                        setShareClipId(activeClip.id);
+                        hubclipService.shareClip(activeClip.id);
+                      }}
+                      className="focus-ring flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                    >
+                      <Send className="h-6 w-6 text-white" strokeWidth={2} />
+                      <span className="text-[11px] font-bold leading-none text-white">
+                        {formatCompactCount(activeClip.sharesCount || 0)}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label={isClipSaved ? 'Remove bookmark' : 'Save HubClip'}
+                      onClick={() => handleSaveClip(activeClip.id)}
+                      className="focus-ring flex flex-col items-center rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                    >
+                      <Bookmark
+                        className={
+                          isClipSaved
+                            ? 'h-6 w-6 fill-white text-white'
+                            : 'h-6 w-6 text-white'
+                        }
+                        strokeWidth={2}
+                      />
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
 
             <p className="text-sm text-hubble-textBody dark:text-cosmic-muted">
@@ -1126,24 +1290,24 @@ export default function PhaseRouteView({ section }) {
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hubble-purpleBorder/70 pt-3 dark:border-cosmic-border">
               <div className="flex items-center gap-2 text-xs font-semibold text-hubble-textMuted dark:text-cosmic-muted">
                 <Badge variant="purple">
-                  Clip {activeClipIndex + 1} / {clips.length}
+                  Clip {activeClipIndex + 1} / {liveClips.length}
                 </Badge>
-                <span>{formatCompactCount(activeClip.likesCount)} Likes</span>
-                <span>{formatCompactCount(activeClip.commentsCount)} Comments</span>
+                <span>{formatCompactCount(activeClip.likesCount || 0)} Likes</span>
+                <span>{getExactCommentCount(activeClip)} Comments</span>
               </div>
               <div className="flex items-center gap-2">
                 <Button
                   size="sm"
                   variant="outline"
                   onClick={() =>
-                    setActiveClipIndex((i) => (i - 1 + clips.length) % clips.length)
+                    setActiveClipIndex((i) => (i - 1 + liveClips.length) % liveClips.length)
                   }
                 >
                   Previous Clip
                 </Button>
                 <Button
                   size="sm"
-                  onClick={() => setActiveClipIndex((i) => (i + 1) % clips.length)}
+                  onClick={() => setActiveClipIndex((i) => (i + 1) % liveClips.length)}
                 >
                   Next Clip
                 </Button>
@@ -1320,29 +1484,50 @@ export default function PhaseRouteView({ section }) {
               </Button>
             </div>
             <ul className="divide-y divide-hubble-purpleBorder/60 dark:divide-cosmic-border">
-              {notifications.map((item) => (
-                <li key={item.id} className="flex items-center gap-3 py-3">
-                  <Avatar
-                    src={item.avatar}
-                    name={item.displayName}
-                    size="sm"
-                    shape="rounded-square"
-                    ring={item.isUnread}
-                  />
-                  <div className="min-w-0 flex-1 text-sm">
-                    <span className="font-bold text-hubble-textPrimary dark:text-white">
-                      {item.username}
-                    </span>{' '}
-                    <span className="text-hubble-textBody dark:text-cosmic-muted">
-                      {item.actionText}
-                    </span>
-                    <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                      {item.timeAgo}
-                    </p>
-                  </div>
-                  {item.isUnread && <Badge variant="pink">New</Badge>}
-                </li>
-              ))}
+              {notifications.map((item) => {
+                const openProfile = () =>
+                  navigate(
+                    getUserProfilePath(
+                      { name: item.displayName || item.username, handle: item.username },
+                      userDirectory,
+                      currentUser
+                    )
+                  );
+                return (
+                  <li key={item.id} className="flex items-center gap-3 py-3">
+                    <button
+                      type="button"
+                      onClick={openProfile}
+                      aria-label={`View ${item.displayName || item.username}'s profile`}
+                      className="focus-ring shrink-0 rounded-xl"
+                    >
+                      <Avatar
+                        src={item.avatar}
+                        name={item.displayName}
+                        size="sm"
+                        shape="rounded-square"
+                        ring={item.isUnread}
+                      />
+                    </button>
+                    <div className="min-w-0 flex-1 text-sm">
+                      <button
+                        type="button"
+                        onClick={openProfile}
+                        className="focus-ring rounded font-bold text-hubble-textPrimary hover:text-hubble-primary hover:underline dark:text-white dark:hover:text-cosmic-accent"
+                      >
+                        {item.username}
+                      </button>{' '}
+                      <span className="text-hubble-textBody dark:text-cosmic-muted">
+                        {item.actionText}
+                      </span>
+                      <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                        {item.timeAgo}
+                      </p>
+                    </div>
+                    {item.isUnread && <Badge variant="pink">New</Badge>}
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )
@@ -1404,7 +1589,12 @@ export default function PhaseRouteView({ section }) {
                             </div>
                             <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
                               {account.handle} · ID: {account.id} ·{' '}
-                              {formatCompactCount(account.hubbedCount || 0)} Hubbers
+                              {getDynamicHubberCount(account.name, {
+                                currentUser,
+                                followedAuthors,
+                                hubbedByUsers,
+                              })}{' '}
+                              Hubbers
                             </p>
                           </div>
                           <ChevronRight
@@ -1422,32 +1612,46 @@ export default function PhaseRouteView({ section }) {
               {filteredSearchPosts.length > 0 && (
                 <div className="space-y-3">
                   {filteredSearchPosts.map((post) => {
-                    const authorProfileId = resolveAuthorProfileId(post.authorName, post.handle);
+                    const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
+                    const authorProfileId = resolveAuthorProfileId(liveAuthor.name, liveAuthor.handle, post);
                     return (
                       <article key={post.id} className="hubble-card p-4 space-y-2.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            navigate(`/profile/${encodeURIComponent(authorProfileId)}`)
-                          }
-                          className="focus-ring group flex items-center gap-2.5 rounded-xl text-left"
-                        >
-                          <Avatar
-                            src={post.authorAvatar}
-                            name={post.authorName}
-                            size="sm"
-                            shape="rounded-square"
-                            ring
-                          />
-                          <div>
-                            <p className="text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary dark:text-white dark:group-hover:text-cosmic-accent">
-                              {post.authorName}
-                            </p>
-                            <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                              {post.handle}
-                            </p>
-                          </div>
-                        </button>
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate(`/profile/${encodeURIComponent(authorProfileId)}`)
+                            }
+                            className="focus-ring group flex min-w-0 items-center gap-2.5 rounded-xl text-left"
+                          >
+                            <Avatar
+                              src={liveAuthor.avatar}
+                              name={liveAuthor.name}
+                              size="sm"
+                              shape="rounded-square"
+                              ring
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary dark:text-white dark:group-hover:text-cosmic-accent">
+                                {liveAuthor.name}
+                              </p>
+                              <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                                {liveAuthor.handle}
+                              </p>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMenuPostId(post.id);
+                            }}
+                            aria-label="Post options"
+                            className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
+                          >
+                            <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
                         {post.music && (
                           <MusicBadge variant="post" contextId={`search-${post.id}`} music={post.music} />
                         )}
@@ -1737,49 +1941,93 @@ export default function PhaseRouteView({ section }) {
         initialMode={composerMode}
       />
 
-      {/* Post Comments Modal */}
+      {/* Post & HubClip Comments Modal */}
       {(() => {
         const activeCommentsPost = storePosts.find((p) => p.id === commentsPostId) || null;
+        const activeCommentsClip = liveClips.find((c) => c.id === commentsClipId) || null;
+        const activeTarget = activeCommentsClip
+          ? {
+              authorName: activeCommentsClip.author,
+              handle: activeCommentsClip.handle,
+              commentsCount: activeCommentsClip.commentsCount || 0,
+              comments: activeCommentsClip.comments || [],
+            }
+          : activeCommentsPost;
         return (
           <AdaptiveModal
-            open={Boolean(activeCommentsPost)}
+            open={Boolean(activeTarget)}
             onClose={() => {
               setCommentsPostId(null);
+              setCommentsClipId(null);
               setCommentDraft('');
             }}
-            title={`Comments (${formatCompactCount(activeCommentsPost?.commentsCount || 0)})`}
-            subtitle={activeCommentsPost ? `${activeCommentsPost.authorName} · ${activeCommentsPost.handle}` : ''}
+            title={`Comments (${getExactCommentCount(activeTarget)})`}
+            subtitle={
+              activeTarget
+                ? (() => {
+                    const targetAuthor = resolveLiveAuthor(activeTarget, currentUser, userDirectory);
+                    return `${targetAuthor.name} · ${targetAuthor.handle}`;
+                  })()
+                : ''
+            }
           >
             <div className="space-y-4">
               <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
-                {!activeCommentsPost?.comments?.length ? (
+                {!activeTarget?.comments?.length ? (
                   <p className="py-6 text-center text-xs text-hubble-textMuted dark:text-cosmic-muted">
                     No comments yet. Be the first to share your thoughts!
                   </p>
                 ) : (
-                  activeCommentsPost.comments.map((c) => (
-                    <div key={c.id} className="flex items-start gap-2.5">
-                      <Avatar
-                        src={c.authorAvatar}
-                        name={c.authorName || 'User'}
-                        size="xs"
-                        shape="rounded-square"
-                      />
-                      <div className="min-w-0 flex-1 rounded-2xl bg-hubble-purpleBg/70 px-3 py-2 dark:bg-cosmic-elevated">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-xs font-bold text-hubble-textPrimary dark:text-white">
-                            {c.authorName}
-                          </span>
-                          <span className="shrink-0 text-[10px] text-hubble-textMuted dark:text-cosmic-muted">
-                            {c.timeAgo}
-                          </span>
+                  activeTarget.comments.map((c) => {
+                    const liveCommenter = resolveLiveAuthor(c, currentUser, userDirectory);
+                    const cName = liveCommenter.name;
+                    const cAvatar = liveCommenter.avatar;
+                    const openCommenter = () => {
+                      const path = getUserProfilePath(
+                        { id: liveCommenter.id, name: cName, handle: liveCommenter.handle },
+                        userDirectory,
+                        currentUser
+                      );
+                      setCommentsPostId(null);
+                      setCommentsClipId(null);
+                      setCommentDraft('');
+                      navigate(path);
+                    };
+                    return (
+                      <div key={c.id} className="flex items-start gap-2.5">
+                        <button
+                          type="button"
+                          onClick={openCommenter}
+                          aria-label={`View ${cName}'s profile`}
+                          className="focus-ring shrink-0 rounded-lg"
+                        >
+                          <Avatar
+                            src={cAvatar}
+                            name={cName}
+                            size="xs"
+                            shape="rounded-square"
+                          />
+                        </button>
+                        <div className="min-w-0 flex-1 rounded-2xl bg-hubble-purpleBg/70 px-3 py-2 dark:bg-cosmic-elevated">
+                          <div className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              onClick={openCommenter}
+                              className="focus-ring truncate rounded text-xs font-bold text-hubble-textPrimary hover:text-hubble-primary hover:underline dark:text-white dark:hover:text-cosmic-accent"
+                            >
+                              {cName}
+                            </button>
+                            <span className="shrink-0 text-[10px] text-hubble-textMuted dark:text-cosmic-muted">
+                              {c.timeAgo}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-hubble-textBody dark:text-cosmic-muted">
+                            {c.text}
+                          </p>
                         </div>
-                        <p className="mt-0.5 text-xs text-hubble-textBody dark:text-cosmic-muted">
-                          {c.text}
-                        </p>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 
@@ -1799,10 +2047,33 @@ export default function PhaseRouteView({ section }) {
         );
       })()}
 
-      {/* Share Hub Bottom-Sheet Modal */}
-      <ShareHubModal
-        post={storePosts.find((p) => p.id === sharePostId) || null}
-        onClose={() => setSharePostId(null)}
+      {/* Share Hub Bottom-Sheet Modal (Posts & HubClips) */}
+      {(() => {
+        const shareClip = liveClips.find((c) => c.id === shareClipId) || null;
+        const shareTarget = shareClip
+          ? {
+              id: shareClip.id,
+              authorName: shareClip.author,
+              handle: shareClip.handle,
+              authorAvatar: shareClip.avatar,
+              caption: shareClip.caption,
+              mediaUri: shareClip.posterUri,
+            }
+          : storePosts.find((p) => p.id === sharePostId) || null;
+        return (
+          <ShareHubModal
+            post={shareTarget}
+            onClose={() => {
+              setSharePostId(null);
+              setShareClipId(null);
+            }}
+          />
+        );
+      })()}
+      {/* Three-Dots Post Options Popup Menu */}
+      <PostOptionsMenuModal
+        post={storePosts.find((p) => p.id === menuPostId) || null}
+        onClose={() => setMenuPostId(null)}
       />
     </div>
   );

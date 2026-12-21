@@ -1,6 +1,7 @@
 import { MOCK_MOODS, MOCK_SUGGESTED_USERS, MOCK_TRENDING_VIBES } from '@/mocks';
 import { useAppStore } from '@/store/useAppStore';
 import { simulateNetworkDelay } from '@/utils/delay';
+import { getDynamicHubberCount, getDynamicHubCount } from '@/utils/hubCounts';
 
 const pendingFollowOps = new Set();
 
@@ -39,16 +40,16 @@ export const postService = {
 
   async getSuggestedUsers() {
     await simulateNetworkDelay(300, 500);
-    const { userDirectory = {} } = useAppStore.getState();
+    const state = useAppStore.getState();
     return MOCK_SUGGESTED_USERS.map((u) => {
-      const live = userDirectory[u.name];
-      return live
-        ? {
-            ...u,
-            hubbedCount: live.hubbedCount,
-            followersText: `${live.hubbedCount.toLocaleString()} Hubbers`,
-          }
-        : u;
+      const hubbedCount = getDynamicHubberCount(u.name, state);
+      const hubCount = getDynamicHubCount(u.name, state);
+      return {
+        ...u,
+        hubCount,
+        hubbedCount,
+        followersText: `${hubbedCount} ${hubbedCount === 1 ? 'Hubber' : 'Hubbers'}`,
+      };
     });
   },
 

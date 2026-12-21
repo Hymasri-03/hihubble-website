@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, MapPin, X } from 'lucide-react';
 import { Avatar } from '@/components/ui';
 import { MusicBadge, stopActiveAudio } from '@/features/music';
 import { storyService } from '@/services';
+import { useAppStore } from '@/store';
+import { getUserProfilePath } from '@/utils/profileNav';
 
 const IMAGE_STORY_DURATION_MS = 5000;
 
 export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose }) {
+  const navigate = useNavigate();
+  const userDirectory = useAppStore((s) => s.userDirectory || {});
+  const currentUser = useAppStore((s) => s.currentUser);
   // Store groupId + index atomically so changing user never renders a stale index frame
   const [cursor, setCursor] = useState({ groupId: null, index: 0 });
   const [progress, setProgress] = useState(0);
@@ -212,21 +218,33 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
 
         {/* Author Header */}
         <div className="absolute left-3 right-3 top-7 z-20 flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              const authorName = currentStory.authorName || group.name;
+              const targetPath = group.isCurrentUser
+                ? '/profile'
+                : getUserProfilePath({ name: authorName }, userDirectory, currentUser);
+              stopActiveAudio();
+              onClose();
+              navigate(targetPath);
+            }}
+            className="focus-ring flex min-w-0 items-center gap-2.5 rounded-xl text-left"
+          >
             <Avatar
-              src={currentStory.authorAvatar || group.avatar}
-              name={currentStory.authorName || group.name}
+              src={group.isCurrentUser ? currentUser?.avatarUrl || group.avatar : currentStory.authorAvatar || group.avatar}
+              name={group.isCurrentUser ? currentUser?.name || group.name : currentStory.authorName || group.name}
               size="sm"
               shape="rounded-square"
               ring
             />
             <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-white drop-shadow">
-                {currentStory.authorName || group.name}
+              <p className="truncate text-sm font-bold text-white drop-shadow hover:underline">
+                {group.isCurrentUser ? currentUser?.name || group.name : currentStory.authorName || group.name}
               </p>
               <p className="text-[11px] text-white/80 drop-shadow">{currentStory.timeAgo}</p>
             </div>
-          </div>
+          </button>
 
           <button
             type="button"

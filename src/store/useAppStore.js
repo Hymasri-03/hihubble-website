@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { isAuthoredByUser } from '@/utils/authorProfile';
 import {
   DEFAULT_APP_SETTINGS,
   DEFAULT_USER_PROFILE,
@@ -58,19 +59,6 @@ MOCK_BUBBLES.forEach((b) => {
   initialJoinedBubbles[b.name] = b.joinedByDefault;
 });
 
-function parseCompactFollowersText(text, fallback = 120) {
-  if (typeof text === 'number' && Number.isFinite(text)) return Math.max(0, Math.floor(text));
-  if (typeof text !== 'string') return fallback;
-  const match = text.match(/([\d.]+)\s*([KkMm])?/);
-  if (!match) return fallback;
-  const num = parseFloat(match[1]);
-  if (!Number.isFinite(num)) return fallback;
-  const suffix = (match[2] || '').toUpperCase();
-  if (suffix === 'M') return Math.round(num * 1_000_000);
-  if (suffix === 'K') return Math.round(num * 1_000);
-  return Math.round(num);
-}
-
 function buildDefaultUserDirectory() {
   const dir = {};
 
@@ -87,19 +75,12 @@ function buildDefaultUserDirectory() {
       isVerified: Boolean(prev.isVerified || entry.isVerified),
       roleBadge: prev.roleBadge || entry.roleBadge || 'Hubber on Hi-Hubble',
       joinedDate: prev.joinedDate || entry.joinedDate || 'Joined Sep 2026',
-      hubbedCount:
-        typeof prev.hubbedCount === 'number'
-          ? prev.hubbedCount
-          : typeof entry.hubbedCount === 'number'
-            ? entry.hubbedCount
-            : parseCompactFollowersText(entry.followersText, 240),
-      hubCount: typeof prev.hubCount === 'number' ? prev.hubCount : entry.hubCount ?? 42,
     };
   };
 
   MOCK_SUGGESTED_USERS.forEach((u) => upsert(u));
-  MOCK_HUBBERS.forEach((u, idx) => upsert({ ...u, hubbedCount: 420 + idx * 85 }));
-  MOCK_HUBBIES.forEach((u, idx) => upsert({ ...u, hubbedCount: 380 + idx * 60 }));
+  MOCK_HUBBERS.forEach((u) => upsert(u));
+  MOCK_HUBBIES.forEach((u) => upsert(u));
   MOCK_POSTS.forEach((p) =>
     upsert({
       id: `post_author_${p.authorName}`,
@@ -142,24 +123,124 @@ function mergeUserDirectory(persistedDir) {
   if (persistedDir && typeof persistedDir === 'object') {
     Object.entries(persistedDir).forEach(([name, record]) => {
       if (!name || !record || typeof record !== 'object') return;
+      const { hubbedCount: _hc, hubCount: _hbc, ...rest } = record;
       merged[name] = {
         ...(merged[name] || {}),
-        ...record,
+        ...rest,
         name,
-        hubbedCount: Math.max(
-          0,
-          Number.isFinite(record.hubbedCount)
-            ? record.hubbedCount
-            : merged[name]?.hubbedCount ?? 0
-        ),
-        hubCount: Math.max(
-          0,
-          Number.isFinite(record.hubCount) ? record.hubCount : merged[name]?.hubCount ?? 0
-        ),
       };
     });
   }
   return merged;
+}
+
+function syncCommentAuthor(comment, prevUser, nextUser) {
+  if (!comment) return comment;
+  const matches =
+    isAuthoredByUser(comment, prevUser) || isAuthoredByUser(comment, nextUser);
+  if (!matches) return comment;
+  return {
+    ...comment,
+    authorId: nextUser.id || comment.authorId,
+    isCurrentUser: true,
+    authorName: nextUser.name || comment.authorName,
+    authorHandle: nextUser.handle || comment.authorHandle,
+    authorAvatar: nextUser.avatarUrl || comment.authorAvatar,
+  };
+}
+
+function syncUserAcrossContent(contentState, prevUser, nextUser) {
+  if (!nextUser) return {};
+
+  const posts = (Array.isArray(contentState.posts) ? contentState.posts : []).map((p) => {
+    const isOwnPost = isAuthoredByUser(p, prevUser) || isAuthoredByUser(p, nextUser);
+    const nextComments = Array.isArray(p?.comments)
+      ? p.comments.map((c) => syncCommentAuthor(c, prevUser, nextUser))
+      : [];
+
+    if (!isOwnPost && nextComments.every((c, idx) => c === p?.comments?.[idx])) {
+      return p;
+    }
+
+    return {
+      ...p,
+      ...(isOwnPost
+        ? {
+            authorId: nextUser.id || p.authorId,
+            authorName: nextUser.name || p.authorName,
+            handle: nextUser.handle || p.handle,
+            authorAvatar: nextUser.avatarUrl || p.authorAvatar,
+            isUserCreated: true,
+          }
+        : {}),
+      comments: nextComments,
+      commentsCount: nextComments.length,
+    };
+  });
+
+  const storyGroups = (
+    Array.isArray(contentState.storyGroups) ? contentState.storyGroups : []
+  ).map((g) => {
+    if (!g?.isCurrentUser) return g;
+    return {
+      ...g,
+      avatar: nextUser.avatarUrl || g.avatar,
+      stories: (Array.isArray(g.stories) ? g.stories : []).map((s) => ({
+        ...s,
+        authorId: nextUser.id || s.authorId,
+        authorName: nextUser.name || s.authorName,
+        authorAvatar: nextUser.avatarUrl || s.authorAvatar,
+      })),
+    };
+  });
+
+  const bubblePosts = (
+    Array.isArray(contentState.bubblePosts) ? contentState.bubblePosts : []
+  ).map((bp) => {
+    const isOwnBubblePost = isAuthoredByUser(bp, prevUser) || isAuthoredByUser(bp, nextUser);
+    const nextComments = Array.isArray(bp?.comments)
+      ? bp.comments.map((c) => syncCommentAuthor(c, prevUser, nextUser))
+      : [];
+
+    if (!isOwnBubblePost && nextComments.every((c, idx) => c === bp?.comments?.[idx])) {
+      return bp;
+    }
+
+    return {
+      ...bp,
+      ...(isOwnBubblePost
+        ? {
+            authorId: nextUser.id || bp.authorId,
+            authorName: nextUser.name || bp.authorName,
+            authorHandle: nextUser.handle || bp.authorHandle,
+          }
+        : {}),
+      comments: nextComments,
+    };
+  });
+
+  const hubclips = (Array.isArray(contentState.hubclips) ? contentState.hubclips : []).map(
+    (clip) => {
+      const nextComments = Array.isArray(clip?.comments)
+        ? clip.comments.map((c) => syncCommentAuthor(c, prevUser, nextUser))
+        : [];
+      if (nextComments.every((c, idx) => c === clip?.comments?.[idx])) {
+        return clip;
+      }
+      return {
+        ...clip,
+        comments: nextComments,
+        commentsCount: nextComments.length,
+      };
+    }
+  );
+
+  return {
+    posts,
+    storyGroups,
+    bubblePosts,
+    hubclips,
+  };
 }
 
 function mergePersistedState(persistedState, currentState) {
@@ -167,39 +248,63 @@ function mergePersistedState(persistedState, currentState) {
     return currentState;
   }
 
+  const mergedCurrentUser = {
+    ...DEFAULT_USER_PROFILE,
+    ...(persistedState.currentUser && typeof persistedState.currentUser === 'object'
+      ? persistedState.currentUser
+      : {}),
+  };
+
+  const basePosts = (
+    Array.isArray(persistedState.posts) && persistedState.posts.length > 0
+      ? persistedState.posts
+      : currentState.posts
+  ).map((p) => ({
+    ...p,
+    comments: Array.isArray(p?.comments) ? p.comments : [],
+    commentsCount: Array.isArray(p?.comments) ? p.comments.length : 0,
+  }));
+
+  const baseStoryGroups =
+    Array.isArray(persistedState.storyGroups) && persistedState.storyGroups.length > 0
+      ? persistedState.storyGroups
+      : currentState.storyGroups;
+
+  const baseBubblePosts =
+    Array.isArray(persistedState.bubblePosts) && persistedState.bubblePosts.length > 0
+      ? persistedState.bubblePosts
+      : currentState.bubblePosts;
+
+  const syncedContent = syncUserAcrossContent(
+    {
+      posts: basePosts,
+      storyGroups: baseStoryGroups,
+      bubblePosts: baseBubblePosts,
+      hubclips: currentState.hubclips,
+    },
+    mergedCurrentUser,
+    mergedCurrentUser
+  );
+
   return {
     ...currentState,
     ...persistedState,
     themeMode: persistedState.themeMode === 'dark' ? 'dark' : 'light',
-    currentUser: {
-      ...DEFAULT_USER_PROFILE,
-      ...(persistedState.currentUser && typeof persistedState.currentUser === 'object'
-        ? persistedState.currentUser
-        : {}),
-    },
+    currentUser: mergedCurrentUser,
     settings: {
       ...DEFAULT_APP_SETTINGS,
       ...(persistedState.settings && typeof persistedState.settings === 'object'
         ? persistedState.settings
         : {}),
     },
-    posts:
-      Array.isArray(persistedState.posts) && persistedState.posts.length > 0
-        ? persistedState.posts
-        : currentState.posts,
-    storyGroups:
-      Array.isArray(persistedState.storyGroups) && persistedState.storyGroups.length > 0
-        ? persistedState.storyGroups
-        : currentState.storyGroups,
+    posts: syncedContent.posts,
+    storyGroups: syncedContent.storyGroups,
     chats: Array.isArray(persistedState.chats) ? persistedState.chats : currentState.chats,
     bubbles:
       Array.isArray(persistedState.bubbles) && persistedState.bubbles.length > 0
         ? persistedState.bubbles
         : currentState.bubbles,
-    bubblePosts:
-      Array.isArray(persistedState.bubblePosts) && persistedState.bubblePosts.length > 0
-        ? persistedState.bubblePosts
-        : currentState.bubblePosts,
+    bubblePosts: syncedContent.bubblePosts,
     bubblePostVotes:
       persistedState.bubblePostVotes && typeof persistedState.bubblePostVotes === 'object'
         ? persistedState.bubblePostVotes
@@ -237,6 +342,14 @@ function mergePersistedState(persistedState, currentState) {
       persistedState.likedPosts && typeof persistedState.likedPosts === 'object'
         ? persistedState.likedPosts
         : {},
+    likedClips:
+      persistedState.likedClips && typeof persistedState.likedClips === 'object'
+        ? persistedState.likedClips
+        : {},
+    savedClipIds:
+      persistedState.savedClipIds && typeof persistedState.savedClipIds === 'object'
+        ? persistedState.savedClipIds
+        : {},
     buzzedPosts:
       persistedState.buzzedPosts && typeof persistedState.buzzedPosts === 'object'
         ? persistedState.buzzedPosts
@@ -245,6 +358,10 @@ function mergePersistedState(persistedState, currentState) {
       persistedState.savedPostIds && typeof persistedState.savedPostIds === 'object'
         ? persistedState.savedPostIds
         : currentState.savedPostIds,
+    hiddenPostIds:
+      persistedState.hiddenPostIds && typeof persistedState.hiddenPostIds === 'object'
+        ? persistedState.hiddenPostIds
+        : {},
     followedAuthors:
       persistedState.followedAuthors && typeof persistedState.followedAuthors === 'object'
         ? normalizeFollowedMap(persistedState.followedAuthors)
@@ -302,8 +419,11 @@ export const useAppStore = create(
       activityHistory: MOCK_ACTIVITY_HISTORY,
       screenTime: createDefaultScreenTimeData(),
       likedPosts: {},
+      likedClips: {},
+      savedClipIds: {},
       buzzedPosts: {},
       savedPostIds: { 'post-1': true },
+      hiddenPostIds: {},
       followedAuthors: {
         'Alex Rivers': true,
         'Maya Patel': true,
@@ -329,14 +449,40 @@ export const useAppStore = create(
       setSession: (session) => set({ session }),
 
       updateProfile: (patch) =>
-        set((state) => ({
-          currentUser: { ...state.currentUser, ...patch },
-        })),
+        set((state) => {
+          const prevUser = state.currentUser || {};
+          const nextUser = { ...prevUser, ...patch };
+          const synced = syncUserAcrossContent(state, prevUser, nextUser);
+          return {
+            currentUser: nextUser,
+            session: state.session
+              ? {
+                  ...state.session,
+                  fullName: nextUser.name || state.session.fullName,
+                  username: nextUser.handle || state.session.username,
+                }
+              : state.session,
+            ...synced,
+          };
+        }),
 
       addPost: (post) =>
-        set((state) => ({
-          posts: [post, ...(state.posts || [])],
-        })),
+        set((state) => {
+          const cu = state.currentUser;
+          const normalizedPost =
+            post?.isUserCreated && cu
+              ? {
+                  ...post,
+                  authorId: post.authorId || cu.id,
+                  authorName: cu.name || post.authorName,
+                  handle: cu.handle || post.handle,
+                  authorAvatar: cu.avatarUrl || post.authorAvatar,
+                }
+              : post;
+          return {
+            posts: [normalizedPost, ...(state.posts || [])],
+          };
+        }),
 
       toggleLikePost: (postId) =>
         set((state) => {
@@ -501,15 +647,15 @@ export const useAppStore = create(
 
       addPostComment: (postId, comment) =>
         set((state) => ({
-          posts: (state.posts || []).map((p) =>
-            p.id === postId
-              ? {
-                  ...p,
-                  commentsCount: (p.commentsCount || 0) + 1,
-                  comments: [comment, ...(p.comments || [])],
-                }
-              : p
-          ),
+          posts: (state.posts || []).map((p) => {
+            if (p.id !== postId) return p;
+            const nextComments = [comment, ...(p.comments || [])];
+            return {
+              ...p,
+              commentsCount: nextComments.length,
+              comments: nextComments,
+            };
+          }),
         })),
 
       addUserStory: (story) =>
@@ -644,6 +790,58 @@ export const useAppStore = create(
           ),
         })),
 
+      toggleLikeClip: (clipId) =>
+        set((state) => {
+          const isLiked = Boolean(state.likedClips?.[clipId]);
+          return {
+            likedClips: { ...(state.likedClips || {}), [clipId]: !isLiked },
+            hubclips: (state.hubclips || []).map((c) =>
+              c.id === clipId
+                ? { ...c, likesCount: Math.max(0, (c.likesCount || 0) + (isLiked ? -1 : 1)) }
+                : c
+            ),
+          };
+        }),
+
+      likeClipOnce: (clipId) =>
+        set((state) => {
+          if (state.likedClips?.[clipId]) return state;
+          return {
+            likedClips: { ...(state.likedClips || {}), [clipId]: true },
+            hubclips: (state.hubclips || []).map((c) =>
+              c.id === clipId ? { ...c, likesCount: (c.likesCount || 0) + 1 } : c
+            ),
+          };
+        }),
+
+      toggleSaveClip: (clipId) =>
+        set((state) => {
+          const isSaved = Boolean(state.savedClipIds?.[clipId]);
+          return {
+            savedClipIds: { ...(state.savedClipIds || {}), [clipId]: !isSaved },
+          };
+        }),
+
+      addClipComment: (clipId, comment) =>
+        set((state) => ({
+          hubclips: (state.hubclips || []).map((c) => {
+            if (c.id !== clipId) return c;
+            const nextComments = [comment, ...(c.comments || [])];
+            return {
+              ...c,
+              commentsCount: nextComments.length,
+              comments: nextComments,
+            };
+          }),
+        })),
+
+      incrementClipShare: (clipId) =>
+        set((state) => ({
+          hubclips: (state.hubclips || []).map((c) =>
+            c.id === clipId ? { ...c, sharesCount: (c.sharesCount || 0) + 1 } : c
+          ),
+        })),
+
       markAllNotificationsRead: () =>
         set((state) => ({
           notifications: (state.notifications || []).map((n) => ({ ...n, isUnread: false })),
@@ -705,6 +903,73 @@ export const useAppStore = create(
           archivedItems: (state.archivedItems || []).filter((i) => i.id !== itemId),
         })),
 
+      hidePost: (postId) =>
+        set((state) => ({
+          hiddenPostIds: { ...(state.hiddenPostIds || {}), [postId]: true },
+        })),
+
+      togglePostComments: (postId) =>
+        set((state) => ({
+          posts: (state.posts || []).map((p) =>
+            p.id === postId ? { ...p, allowComments: p.allowComments === false } : p
+          ),
+        })),
+
+      archivePost: (postId) =>
+        set((state) => {
+          const target = (state.posts || []).find((p) => p.id === postId);
+          if (!target) return state;
+          const alreadyArchived = (state.archivedItems || []).some((a) => a.id === `arch_${postId}`);
+          const archivedEntry = {
+            id: `arch_${postId}`,
+            type: 'post',
+            title: target.caption || 'Archived Hub',
+            mediaUri: target.mediaUri || '',
+            archivedAt: 'Just now',
+          };
+          return {
+            posts: (state.posts || []).filter((p) => p.id !== postId),
+            archivedItems: alreadyArchived
+              ? state.archivedItems
+              : [archivedEntry, ...(state.archivedItems || [])],
+          };
+        }),
+
+      deletePost: (postId) =>
+        set((state) => ({
+          posts: (state.posts || []).filter((p) => p.id !== postId),
+        })),
+
+      ensureDirectChat: ({ name, handle, avatar }) => {
+        const state = get();
+        const existing = (state.chats || []).find(
+          (c) =>
+            !c.isGroup &&
+            ((c.name || '').toLowerCase() === (name || '').toLowerCase() ||
+              (handle && (c.handle || '').toLowerCase() === handle.toLowerCase()))
+        );
+        if (existing) return existing.id;
+
+        const newId = `dm_${Date.now()}`;
+        const newChat = {
+          id: newId,
+          name: name || 'Hubber',
+          shortName: (name || 'Hubber').slice(0, 14),
+          handle: handle || '',
+          isGroup: false,
+          avatar: avatar || '',
+          status: 'Online',
+          time: 'Just now',
+          lastMessage: 'Start chatting...',
+          unreadCount: 0,
+          messages: [],
+        };
+        set((prev) => ({
+          chats: [newChat, ...(prev.chats || [])],
+        }));
+        return newId;
+      },
+
       clearActivityHistory: () => set({ activityHistory: [] }),
 
       removeActivityItem: (id) =>
@@ -753,8 +1018,11 @@ export const useAppStore = create(
         screenTime: state.screenTime,
         liveHistory: state.liveHistory,
         likedPosts: state.likedPosts,
+        likedClips: state.likedClips,
+        savedClipIds: state.savedClipIds,
         buzzedPosts: state.buzzedPosts,
         savedPostIds: state.savedPostIds,
+        hiddenPostIds: state.hiddenPostIds,
         followedAuthors: state.followedAuthors,
         userDirectory: state.userDirectory,
         hubbedByUsers: state.hubbedByUsers,

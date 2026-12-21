@@ -5,6 +5,7 @@ import {
   Camera,
   Film,
   Image as ImageIcon,
+  MoreVertical,
   Pencil,
   Settings as SettingsIcon,
   Tag,
@@ -25,12 +26,16 @@ import {
 } from '@/components/ui';
 import { CreateHubModal } from '@/features/create/CreateHubModal';
 import { MusicBadge } from '@/features/music';
+import { PostOptionsMenuModal } from '@/features/posts/PostOptionsMenuModal';
 import { SettingsModal } from '@/features/settings/SettingsModal';
 import { EditProfileModal } from './EditProfileModal';
 import { EditCoverModal } from './EditCoverModal';
 import { AdjustMaskModal } from './AdjustMaskModal';
 import { MaskIcon, MaskSelectorModal } from './MaskSelectorModal';
 import { createLocalMediaUrl, formatCompactCount } from '@/utils/format';
+import { getUserProfilePath } from '@/utils/profileNav';
+import { getDynamicHubberCount } from '@/utils/hubCounts';
+import { resolveLiveAuthor } from '@/utils/authorProfile';
 
 const PROFILE_ICON_TABS = [
   { id: 'posts', label: 'Your Posts', icon: ImageIcon },
@@ -47,6 +52,7 @@ export default function ProfilePage() {
   const currentUser = useAppStore((s) => s.currentUser);
   const session = useAppStore((s) => s.session);
   const savedPostIds = useAppStore((s) => s.savedPostIds || {});
+  const hiddenPostIds = useAppStore((s) => s.hiddenPostIds || {});
   const followedAuthors = useAppStore((s) => s.followedAuthors || {});
   const userDirectory = useAppStore((s) => s.userDirectory || {});
   const hubbedByUsers = useAppStore((s) => s.hubbedByUsers || []);
@@ -75,6 +81,7 @@ export default function ProfilePage() {
   const [pendingAvatar, setPendingAvatar] = useState(null); // { src, maskId }
   const [hubbersModalOpen, setHubbersModalOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [menuPost, setMenuPost] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -99,8 +106,8 @@ export default function ProfilePage() {
     };
   }, [storePostsCount, showToast]);
 
-  const userPosts = posts.filter((p) => p.isUserCreated);
-  const savedPosts = posts.filter((p) => Boolean(savedPostIds[p.id]));
+  const userPosts = posts.filter((p) => p.isUserCreated && !hiddenPostIds[p.id]);
+  const savedPosts = posts.filter((p) => Boolean(savedPostIds[p.id]) && !hiddenPostIds[p.id]);
 
   const hubbingList = useMemo(() => {
     return Object.keys(followedAuthors)
@@ -146,11 +153,7 @@ export default function ProfilePage() {
     }
     setPendingFollow((prev) => ({ ...prev, [member.name]: true }));
     try {
-      const nowConnected = await postService.toggleFollow(member.name, member);
-      showToast(
-        nowConnected ? `Connected with ${member.name}` : `Disconnected from ${member.name}`,
-        'success'
-      );
+      await postService.toggleFollow(member.name, member);
     } catch {
       showToast('Could not update connection', 'error');
     } finally {
@@ -412,8 +415,40 @@ export default function ProfilePage() {
           />
         ) : (
           <div className="space-y-3">
-            {userPosts.map((post) => (
+            {userPosts.map((post) => {
+              const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
+              return (
               <article key={post.id} className="hubble-card p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Avatar
+                      src={liveAuthor.avatar || currentUser.avatarUrl}
+                      name={liveAuthor.name || currentUser.name}
+                      size="sm"
+                      shape="rounded-square"
+                      ring
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
+                        {liveAuthor.name || currentUser.name}
+                      </p>
+                      <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                        {liveAuthor.handle || currentUser.handle} · {post.timeAgo || 'Just now'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMenuPost(post);
+                    }}
+                    aria-label="Post options"
+                    className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
+                  >
+                    <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
                 {post.music && (
                   <MusicBadge variant="post" contextId={`profile-${post.id}`} music={post.music} />
                 )}
@@ -427,7 +462,8 @@ export default function ProfilePage() {
                   />
                 )}
               </article>
-            ))}
+              );
+            })}
           </div>
         )
       ) : activeTab === 'hubclips' ? (
@@ -472,31 +508,64 @@ export default function ProfilePage() {
           />
         ) : (
           <div className="space-y-3">
-            {savedPosts.map((post) => (
+            {savedPosts.map((post) => {
+              const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
+              return (
               <article key={post.id} className="hubble-card p-4 space-y-2.5">
-                <div className="flex items-center gap-2.5">
-                  <Avatar
-                    src={post.authorAvatar}
-                    name={post.authorName}
-                    size="sm"
-                    shape="rounded-square"
-                    ring
-                  />
-                  <div>
-                    <p className="text-sm font-bold text-hubble-textPrimary dark:text-white">
-                      {post.authorName}
-                    </p>
-                    <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                      {post.handle}
-                    </p>
-                  </div>
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate(
+                        getUserProfilePath(
+                          {
+                            id: liveAuthor.id || post.authorId,
+                            name: liveAuthor.name,
+                            handle: liveAuthor.handle,
+                            isUserCreated: post.isUserCreated,
+                          },
+                          userDirectory,
+                          currentUser
+                        )
+                      )
+                    }
+                    className="focus-ring group flex min-w-0 items-center gap-2.5 rounded-xl text-left"
+                  >
+                    <Avatar
+                      src={liveAuthor.avatar}
+                      name={liveAuthor.name}
+                      size="sm"
+                      shape="rounded-square"
+                      ring
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary group-hover:underline dark:text-white dark:group-hover:text-cosmic-accent">
+                        {liveAuthor.name}
+                      </p>
+                      <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                        {liveAuthor.handle}
+                      </p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMenuPost(post);
+                    }}
+                    aria-label="Post options"
+                    className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
+                  >
+                    <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                  </button>
                 </div>
                 {post.music && (
                   <MusicBadge variant="post" contextId={`saved-${post.id}`} music={post.music} />
                 )}
                 <p className="text-sm text-hubble-textBody dark:text-cosmic-muted">{post.caption}</p>
               </article>
-            ))}
+              );
+            })}
           </div>
         )
       ) : (
@@ -708,7 +777,20 @@ export default function ProfilePage() {
               const isConnected = Boolean(followedAuthors[member.name]);
               return (
                 <li key={member.id} className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHubbersModalOpen(false);
+                      navigate(
+                        getUserProfilePath(
+                          { id: member.id, name: member.name, handle: member.handle },
+                          userDirectory,
+                          currentUser
+                        )
+                      );
+                    }}
+                    className="focus-ring group flex min-w-0 flex-1 items-center gap-2.5 rounded-xl text-left"
+                  >
                     <Avatar
                       src={member.avatar}
                       name={member.name}
@@ -717,21 +799,27 @@ export default function ProfilePage() {
                       ring
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
+                      <p className="truncate text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary group-hover:underline dark:text-white dark:group-hover:text-cosmic-accent">
                         {member.name}
                       </p>
                       <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                        {member.handle} · {(member.hubbedCount ?? 0).toLocaleString()} Hubbers
+                        {member.handle} ·{' '}
+                        {getDynamicHubberCount(member.name, {
+                          currentUser,
+                          followedAuthors,
+                          hubbedByUsers,
+                        })}{' '}
+                        Hubbers
                       </p>
                     </div>
-                  </div>
+                  </button>
                   <Button
                     size="sm"
                     variant={isConnected ? 'secondary' : 'primary'}
                     loading={Boolean(pendingFollow[member.name])}
                     onClick={() => handleToggleMemberHub(member)}
                   >
-                    {isConnected ? 'Connected' : 'Connect'}
+                    {isConnected ? 'Hubbers' : 'Hub'}
                   </Button>
                 </li>
               );
@@ -771,6 +859,7 @@ export default function ProfilePage() {
         onSave={handleSaveAdjustedAvatar}
       />
       <CreateHubModal open={composerOpen} onClose={() => setComposerOpen(false)} initialMode="post" />
+      <PostOptionsMenuModal post={menuPost} onClose={() => setMenuPost(null)} />
     </div>
   );
 }

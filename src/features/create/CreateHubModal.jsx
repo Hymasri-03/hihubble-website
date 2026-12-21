@@ -119,6 +119,7 @@ export function CreateHubModal({
         const now = Date.now();
         const newStory = {
           id: `story_${now}`,
+          authorId: currentUser.id,
           authorName: currentUser.name,
           authorAvatar: currentUser.avatarUrl,
           mediaUri,
@@ -146,6 +147,7 @@ export function CreateHubModal({
 
         const newPost = {
           id: `post_${Date.now()}`,
+          authorId: currentUser.id,
           authorName: currentUser.name,
           handle: currentUser.handle,
           authorAvatar: currentUser.avatarUrl,

@@ -8,6 +8,7 @@ import {
   Heart,
   Image as ImageIcon,
   MessageCircle,
+  MoreVertical,
   Sparkles,
   UserCheck,
   UserPlus,
@@ -24,7 +25,15 @@ import {
   FeedCardSkeleton,
 } from '@/components/ui';
 import { MusicBadge } from '@/features/music';
-import { formatCompactCount } from '@/utils/format';
+import { PostOptionsMenuModal } from '@/features/posts/PostOptionsMenuModal';
+import { formatCompactCount, getExactCommentCount } from '@/utils/format';
+import {
+  getDynamicHubCount,
+  getDynamicHubberCount,
+  getUserHubbedByNames,
+  getUserHubbingNames,
+} from '@/utils/hubCounts';
+import { resolveLiveAuthor } from '@/utils/authorProfile';
 
 const FALLBACK_COVERS = [
   'https://images.unsplash.com/photo-1534447677768-be9c29b29330?q=80&w=1200&auto=format&fit=crop',
@@ -49,8 +58,11 @@ export default function UserProfilePage() {
   const showToast = useToastStore((s) => s.showToast);
 
   const session = useAppStore((s) => s.session);
+  const currentUser = useAppStore((s) => s.currentUser);
   const userDirectory = useAppStore((s) => s.userDirectory || {});
   const followedAuthors = useAppStore((s) => s.followedAuthors || {});
+  const hubbedByUsers = useAppStore((s) => s.hubbedByUsers || []);
+  const hiddenPostIds = useAppStore((s) => s.hiddenPostIds || {});
   const storePostsLength = useAppStore((s) => (s.posts || []).length);
 
   const [loading, setLoading] = useState(true);
@@ -59,6 +71,7 @@ export default function UserProfilePage() {
   const [pendingFollow, setPendingFollow] = useState({});
   const [listModalOpen, setListModalOpen] = useState(false);
   const [listModalTab, setListModalTab] = useState('hubbing');
+  const [menuPost, setMenuPost] = useState(null);
 
   // Reset & fetch fresh profile data whenever userId changes so stale user data never flashes
   useEffect(() => {
@@ -96,7 +109,7 @@ export default function UserProfilePage() {
 
     setPendingFollow((prev) => ({ ...prev, [targetUser.name]: true }));
     try {
-      const nowConnected = await postService.toggleFollow(targetUser.name, {
+      await postService.toggleFollow(targetUser.name, {
         id: targetUser.id,
         handle: targetUser.handle,
         avatar: targetUser.avatar,
@@ -104,12 +117,6 @@ export default function UserProfilePage() {
         roleBadge: targetUser.roleBadge,
         joinedDate: targetUser.joinedDate,
       });
-      showToast(
-        nowConnected
-          ? `Connected with ${targetUser.name}`
-          : `Disconnected from ${targetUser.name}`,
-        'success'
-      );
     } catch {
       showToast('Could not update connection right now', 'error');
     } finally {
@@ -156,30 +163,45 @@ export default function UserProfilePage() {
     );
   }
 
-  const { profile: user, posts: userPosts, buzzPosts: userBuzzPosts, hubbingUsers, hubbedUsers } =
-    profileData;
+  const { profile: user, posts: userPosts, buzzPosts: userBuzzPosts } = profileData;
 
-  const liveRecord = userDirectory[user.name];
+  const relState = { currentUser, followedAuthors, hubbedByUsers };
   const isConnected = Boolean(followedAuthors[user.name]);
   const coverUrl = pickCoverForUser(user, userPosts);
   const bioText =
     user.bio ||
     `${user.roleBadge || 'Hubber on Hi-Hubble'} · Sharing moments, ideas, and cosmic vibes across HiHubble.`;
 
-  const hubbedCount = user.isCurrentUser
-    ? user.hubbedCount ?? hubbedUsers.length
-    : typeof liveRecord?.hubbedCount === 'number'
-      ? liveRecord.hubbedCount
-      : user.hubbedCount ?? hubbedUsers.length;
+  const resolveMemberCard = (memberName) => {
+    if (currentUser?.name && currentUser.name.toLowerCase() === memberName.toLowerCase()) {
+      return {
+        id: currentUser.id,
+        name: currentUser.name,
+        handle: currentUser.handle,
+        avatar: currentUser.avatarUrl,
+        isCurrentUser: true,
+      };
+    }
+    const rec = userDirectory[memberName];
+    return (
+      rec || {
+        id: `usr_${memberName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+        name: memberName,
+        handle: `@${memberName.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
+        avatar: '',
+      }
+    );
+  };
 
-  const hubbingCount = user.isCurrentUser
-    ? user.hubCount ?? hubbingUsers.length
-    : typeof liveRecord?.hubCount === 'number'
-      ? liveRecord.hubCount
-      : user.hubCount ?? hubbingUsers.length;
+  const liveHubbingUsers = getUserHubbingNames(user.name, relState).map(resolveMemberCard);
+  const liveHubbedUsers = getUserHubbedByNames(user.name, relState).map(resolveMemberCard);
+  const hubbingCount = getDynamicHubCount(user.name, relState);
+  const hubbedCount = getDynamicHubberCount(user.name, relState);
 
-  const displayedPosts = activeTab === 'buzz' ? userBuzzPosts : userPosts;
-  const activeModalUsers = listModalTab === 'hubbing' ? hubbingUsers : hubbedUsers;
+  const displayedPosts = (activeTab === 'buzz' ? userBuzzPosts : userPosts).filter(
+    (p) => !hiddenPostIds[p.id]
+  );
+  const activeModalUsers = listModalTab === 'hubbing' ? liveHubbingUsers : liveHubbedUsers;
 
   return (
     <div className="space-y-4">
@@ -256,7 +278,7 @@ export default function UserProfilePage() {
                   }
                   onClick={() => handleToggleFollowUser(user)}
                 >
-                  {isConnected ? 'Connected' : 'Connect'}
+                  {isConnected ? 'Hubbers' : 'Hub'}
                 </Button>
               </div>
             )}
@@ -322,7 +344,7 @@ export default function UserProfilePage() {
               className="focus-ring rounded-xl py-1.5 transition hover:bg-white/70 dark:hover:bg-cosmic-surface/70"
             >
               <p className="font-display text-base font-bold text-hubble-textPrimary dark:text-white">
-                {formatCompactCount(hubbingCount)}
+                {hubbingCount}
               </p>
               <p className="text-[11px] font-semibold text-hubble-textMuted dark:text-cosmic-muted">
                 Hubbing
@@ -338,7 +360,7 @@ export default function UserProfilePage() {
               className="focus-ring rounded-xl py-1.5 transition hover:bg-white/70 dark:hover:bg-cosmic-surface/70"
             >
               <p className="font-display text-base font-bold text-hubble-textPrimary dark:text-white">
-                {formatCompactCount(hubbedCount)}
+                {hubbedCount}
               </p>
               <p className="text-[11px] font-semibold text-hubble-textMuted dark:text-cosmic-muted">
                 Hubbed
@@ -399,27 +421,42 @@ export default function UserProfilePage() {
         />
       ) : (
         <div className="space-y-3">
-          {displayedPosts.map((post) => (
+          {displayedPosts.map((post) => {
+            const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
+            return (
             <article key={post.id} className="hubble-card p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <Avatar
-                    src={post.authorAvatar || user.avatar}
-                    name={post.authorName}
+                    src={liveAuthor.avatar || user.avatar}
+                    name={liveAuthor.name}
                     size="sm"
                     shape="rounded-square"
                     ring
                   />
                   <div>
                     <p className="text-sm font-bold text-hubble-textPrimary dark:text-white">
-                      {post.authorName}
+                      {liveAuthor.name}
                     </p>
                     <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                      {post.handle} · {post.timeAgo}
+                      {liveAuthor.handle} · {post.timeAgo}
                     </p>
                   </div>
                 </div>
-                {post.isTrendingBuzz && <Badge variant="pink">Trending Buzz</Badge>}
+                <div className="flex items-center gap-1.5">
+                  {post.isTrendingBuzz && <Badge variant="pink">Trending Buzz</Badge>}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMenuPost(post);
+                    }}
+                    aria-label="Post options"
+                    className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
+                  >
+                    <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
 
               <p className="text-sm text-hubble-textBody dark:text-cosmic-muted">{post.caption}</p>
@@ -465,11 +502,12 @@ export default function UserProfilePage() {
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <MessageCircle className="h-3.5 w-3.5 text-hubble-primary dark:text-cosmic-accent" />
-                  {formatCompactCount(post.commentsCount || 0)}
+                  {getExactCommentCount(post)}
                 </span>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -496,7 +534,7 @@ export default function UserProfilePage() {
                   : 'text-hubble-textPrimary dark:text-cosmic-accent'
               }`}
             >
-              Hubbing ({formatCompactCount(hubbingCount)})
+              Hubbing ({hubbingCount})
             </button>
             <button
               type="button"
@@ -507,7 +545,7 @@ export default function UserProfilePage() {
                   : 'text-hubble-textPrimary dark:text-cosmic-accent'
               }`}
             >
-              Hubbed ({formatCompactCount(hubbedCount)})
+              Hubbed ({hubbedCount})
             </button>
           </div>
 
@@ -545,14 +583,16 @@ export default function UserProfilePage() {
                         </p>
                       </div>
                     </button>
-                    <Button
-                      size="sm"
-                      variant={memberConnected ? 'secondary' : 'primary'}
-                      loading={Boolean(pendingFollow[member.name])}
-                      onClick={() => handleToggleFollowUser(member)}
-                    >
-                      {memberConnected ? 'Connected' : 'Connect'}
-                    </Button>
+                    {!member.isCurrentUser && (
+                      <Button
+                        size="sm"
+                        variant={memberConnected ? 'secondary' : 'primary'}
+                        loading={Boolean(pendingFollow[member.name])}
+                        onClick={() => handleToggleFollowUser(member)}
+                      >
+                        {memberConnected ? 'Hubbers' : 'Hub'}
+                      </Button>
+                    )}
                   </li>
                 );
               })}
@@ -560,6 +600,8 @@ export default function UserProfilePage() {
           )}
         </div>
       </AdaptiveModal>
+      {/* Three-Dots Post Options Popup Menu */}
+      <PostOptionsMenuModal post={menuPost} onClose={() => setMenuPost(null)} />
     </div>
   );
 }

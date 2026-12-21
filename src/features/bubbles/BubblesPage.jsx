@@ -24,6 +24,8 @@ import { AdaptiveModal, Avatar, Badge, Button, EmptyState, Input } from '@/compo
 import { bubbleService } from '@/services';
 import { useAppStore, useToastStore } from '@/store';
 import { formatCompactCount } from '@/utils/format';
+import { getUserProfilePath } from '@/utils/profileNav';
+import { resolveLiveAuthor } from '@/utils/authorProfile';
 
 const TABS = [
   { id: 'your-bubbles', label: 'Your Bubbles' },
@@ -57,6 +59,7 @@ function BubblePostCard({
   onVoteDebate,
   onOpenCommunity,
   onOpenPost,
+  onOpenAuthor,
 }) {
   const totalDebateVotes = (post.forVotes || 0) + (post.againstVotes || 0);
   const forPct = totalDebateVotes > 0 ? Math.round(((post.forVotes || 0) / totalDebateVotes) * 100) : 50;
@@ -83,9 +86,13 @@ function BubblePostCard({
             {post.communityName}
           </button>
           <span className="text-hubble-textMuted dark:text-cosmic-muted">•</span>
-          <span className="truncate font-semibold text-hubble-textPrimary dark:text-white">
+          <button
+            type="button"
+            onClick={() => onOpenAuthor?.({ name: post.authorName, handle: post.authorHandle })}
+            className="focus-ring truncate rounded font-semibold text-hubble-textPrimary hover:text-hubble-primary hover:underline dark:text-white dark:hover:text-cosmic-accent"
+          >
             {post.authorName}
-          </span>
+          </button>
           <span className="text-hubble-textMuted dark:text-cosmic-muted">· {post.timeAgo}</span>
         </div>
 
@@ -233,6 +240,7 @@ export default function BubblesPage() {
 
   const session = useAppStore((s) => s.session);
   const currentUser = useAppStore((s) => s.currentUser);
+  const userDirectory = useAppStore((s) => s.userDirectory || {});
   const bubbles = useAppStore((s) => s.bubbles || []);
   const joinedBubbles = useAppStore((s) => s.joinedBubbles || {});
   const bubblePosts = useAppStore((s) => s.bubblePosts || []);
@@ -388,12 +396,14 @@ export default function BubblesPage() {
 
     bubbleService.addComment(targetPostId, {
       id: `bpc_${Date.now()}`,
+      authorId: currentUser?.id,
+      isCurrentUser: true,
       authorName: currentUser?.name || 'You',
+      authorHandle: currentUser?.handle || '@you',
       text,
       timeAgo: 'Just now',
     });
     setCommentDraft('');
-    showToast('Comment posted!', 'success');
   };
 
   // Dedicated Post Detail View (/bubbles/post/:postId)
@@ -442,6 +452,7 @@ export default function BubblesPage() {
           onVoteDebate={handleVoteDebate}
           onOpenCommunity={(id) => navigate(`/bubbles/${id}`)}
           onOpenPost={() => {}}
+          onOpenAuthor={(author) => navigate(getUserProfilePath(author, userDirectory, currentUser))}
         />
 
         {/* Comments Thread */}
@@ -471,15 +482,29 @@ export default function BubblesPage() {
             </p>
           ) : (
             <div className="space-y-3">
-              {activePost.comments.map((c) => (
+              {activePost.comments.map((c) => {
+                const liveCommenter = resolveLiveAuthor(c, currentUser, userDirectory);
+                return (
                 <div
                   key={c.id}
                   className="rounded-2xl border border-hubble-purpleBorder/60 bg-hubble-purpleBg/45 p-3.5 dark:border-cosmic-border dark:bg-cosmic-elevated/60"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-hubble-textPrimary dark:text-white">
-                      {c.authorName}
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          getUserProfilePath(
+                            { id: liveCommenter.id, name: liveCommenter.name, handle: liveCommenter.handle },
+                            userDirectory,
+                            currentUser
+                          )
+                        )
+                      }
+                      className="focus-ring rounded text-xs font-bold text-hubble-textPrimary hover:text-hubble-primary hover:underline dark:text-white dark:hover:text-cosmic-accent"
+                    >
+                      {liveCommenter.name}
+                    </button>
                     <span className="text-[11px] text-hubble-textMuted dark:text-cosmic-muted">
                       {c.timeAgo}
                     </span>
@@ -488,7 +513,8 @@ export default function BubblesPage() {
                     {c.text}
                   </p>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -581,6 +607,9 @@ export default function BubblesPage() {
                 onVoteDebate={handleVoteDebate}
                 onOpenCommunity={(id) => navigate(`/bubbles/${id}`)}
                 onOpenPost={(id) => navigate(`/bubbles/post/${id}`)}
+                onOpenAuthor={(author) =>
+                  navigate(getUserProfilePath(author, userDirectory, currentUser))
+                }
               />
             ))
           )}
@@ -726,6 +755,9 @@ export default function BubblesPage() {
                 onVoteDebate={handleVoteDebate}
                 onOpenCommunity={(id) => navigate(`/bubbles/${id}`)}
                 onOpenPost={(id) => navigate(`/bubbles/post/${id}`)}
+                onOpenAuthor={(author) =>
+                  navigate(getUserProfilePath(author, userDirectory, currentUser))
+                }
               />
             ))}
           </div>

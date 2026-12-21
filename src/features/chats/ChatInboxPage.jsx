@@ -30,6 +30,7 @@ import {
   Input,
 } from '@/components/ui';
 import { createLocalMediaUrl } from '@/utils/format';
+import { getUserProfilePath } from '@/utils/profileNav';
 import { CameraCaptureModal } from './CameraCaptureModal';
 import {
   AnimatedMascotEmote,
@@ -436,30 +437,71 @@ export default function ChatInboxPage() {
               <ArrowLeft className="h-4 w-4" />
             </button>
 
-            <div className="relative shrink-0">
-              <Avatar
-                src={activeChat.avatar}
-                name={activeChat.name}
-                size="md"
-                shape="rounded-square"
-                ring={online}
-              />
-              <span
-                aria-label={online ? 'Online' : 'Offline'}
-                className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white dark:ring-cosmic-surface ${
-                  online ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-cosmic-border'
-                }`}
-              />
-            </div>
-
-            <div className="min-w-0">
-              <h1 className="truncate font-display text-base font-bold text-hubble-textPrimary dark:text-white">
-                {activeChat.name}
-              </h1>
-              <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                {activeChat.status || 'Offline'}
-              </p>
-            </div>
+            {activeChat.isGroup ? (
+              <>
+                <div className="relative shrink-0">
+                  <Avatar
+                    src={activeChat.avatar}
+                    name={activeChat.name}
+                    size="md"
+                    shape="rounded-square"
+                    ring={online}
+                  />
+                  <span
+                    aria-label={online ? 'Online' : 'Offline'}
+                    className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white dark:ring-cosmic-surface ${
+                      online ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-cosmic-border'
+                    }`}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <h1 className="truncate font-display text-base font-bold text-hubble-textPrimary dark:text-white">
+                    {activeChat.name}
+                  </h1>
+                  <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                    {activeChat.status || 'Offline'}
+                  </p>
+                </div>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate(
+                    getUserProfilePath(
+                      { name: activeChat.name, handle: activeChat.handle },
+                      userDirectory,
+                      currentUser
+                    )
+                  )
+                }
+                className="focus-ring group flex min-w-0 items-center gap-3 rounded-xl text-left"
+              >
+                <div className="relative shrink-0">
+                  <Avatar
+                    src={activeChat.avatar}
+                    name={activeChat.name}
+                    size="md"
+                    shape="rounded-square"
+                    ring={online}
+                  />
+                  <span
+                    aria-label={online ? 'Online' : 'Offline'}
+                    className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white dark:ring-cosmic-surface ${
+                      online ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-cosmic-border'
+                    }`}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <h1 className="truncate font-display text-base font-bold text-hubble-textPrimary group-hover:text-hubble-primary group-hover:underline dark:text-white dark:group-hover:text-cosmic-accent">
+                    {activeChat.name}
+                  </h1>
+                  <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                    {activeChat.status || 'Offline'}
+                  </p>
+                </div>
+              </button>
+            )}
           </div>
 
           <Badge variant="purple">{activeChat.isGroup ? 'Group' : 'DM'}</Badge>

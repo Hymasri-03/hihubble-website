@@ -8,6 +8,13 @@ export function formatCompactCount(value) {
   return String(Math.max(0, Math.floor(value)));
 }
 
+export function getExactCommentCount(item) {
+  if (!item) return 0;
+  if (Array.isArray(item.comments)) return item.comments.length;
+  const n = Number(item.commentsCount);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
 export function formatDurationSeconds(totalSec) {
   const safe = Math.max(0, Math.floor(totalSec));
   const mins = Math.floor(safe / 60);
