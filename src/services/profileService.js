@@ -29,6 +29,113 @@ export const profileService = {
     return useAppStore.getState().currentUser;
   },
 
+  async getProfileById(userId) {
+    await simulateNetworkDelay(160, 260);
+    const decoded = decodeURIComponent(String(userId || '')).trim();
+    if (!decoded) return null;
+
+    const state = useAppStore.getState();
+    const {
+      currentUser,
+      userDirectory = {},
+      posts = [],
+      followedAuthors = {},
+      hubbedByUsers = [],
+    } = state;
+
+    const lower = decoded.toLowerCase();
+    const cleanLower = lower.replace(/^@/, '');
+
+    let matched = null;
+    let isCurrentUser = false;
+
+    if (
+      currentUser &&
+      ((currentUser.id || '').toLowerCase() === lower ||
+        (currentUser.handle || '').replace(/^@/, '').toLowerCase() === cleanLower)
+    ) {
+      isCurrentUser = true;
+      matched = {
+        id: currentUser.id,
+        name: currentUser.name,
+        handle: currentUser.handle,
+        avatar: currentUser.avatarUrl,
+        coverUrl: currentUser.coverUrl,
+        bio: currentUser.bio,
+        isVerified: Boolean(currentUser.isVerified),
+        roleBadge: currentUser.roleBadge,
+        joinedDate: currentUser.joinedDate,
+        hubCount: Object.values(followedAuthors).filter(Boolean).length,
+        hubbedCount: Array.from(new Set(hubbedByUsers)).length,
+      };
+    } else {
+      const directoryList = Object.values(userDirectory);
+      matched =
+        directoryList.find((u) => (u?.id || '').toLowerCase() === lower) ||
+        directoryList.find(
+          (u) => (u?.handle || '').replace(/^@/, '').toLowerCase() === cleanLower
+        ) ||
+        directoryList.find((u) => (u?.name || '').toLowerCase() === lower) ||
+        null;
+    }
+
+    if (!matched) return null;
+
+    const nameLower = (matched.name || '').toLowerCase();
+    const handleClean = (matched.handle || '').replace(/^@/, '').toLowerCase();
+
+    const userPosts = posts.filter((p) => {
+      if (isCurrentUser) {
+        return (
+          Boolean(p.isUserCreated) ||
+          (p.authorName || '').toLowerCase() === nameLower ||
+          (p.handle || '').replace(/^@/, '').toLowerCase() === handleClean
+        );
+      }
+      return (
+        (p.authorName || '').toLowerCase() === nameLower ||
+        (p.handle || '').replace(/^@/, '').toLowerCase() === handleClean
+      );
+    });
+
+    const buzzPosts = userPosts.filter((p) => Boolean(p.isTrendingBuzz));
+
+    // Build deterministic Hubbing & Hubbed user lists from existing userDirectory records
+    const allOtherUsers = Object.values(userDirectory).filter(
+      (u) => u?.id && u.id !== matched.id && u.name !== matched.name
+    );
+
+    const hubbingUsers = isCurrentUser
+      ? Object.keys(followedAuthors)
+          .filter((name) => Boolean(followedAuthors[name]))
+          .map((name) => resolveUserRecord(name, userDirectory, followedAuthors))
+      : allOtherUsers.slice(0, Math.min(allOtherUsers.length, 4)).map((u) => ({
+          ...u,
+          isFollowing: Boolean(followedAuthors[u.name]),
+        }));
+
+    const hubbedUsers = isCurrentUser
+      ? Array.from(new Set(hubbedByUsers)).map((name) =>
+          resolveUserRecord(name, userDirectory, followedAuthors)
+        )
+      : allOtherUsers.slice(0, Math.min(allOtherUsers.length, 6)).map((u) => ({
+          ...u,
+          isFollowing: Boolean(followedAuthors[u.name]),
+        }));
+
+    return {
+      profile: {
+        ...matched,
+        isCurrentUser,
+        isFollowing: Boolean(followedAuthors[matched.name]),
+      },
+      posts: userPosts,
+      buzzPosts,
+      hubbingUsers,
+      hubbedUsers,
+    };
+  },
+
   async updateProfile(patch, options = {}) {
     if (!options?.skipDelay) {
       await simulateNetworkDelay(350, 520);

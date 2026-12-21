@@ -36,3 +36,101 @@ export const MOCK_BUBBLES = [
     joinedByDefault: false,
   },
 ];
+
+export const MOCK_BUBBLE_POSTS = [
+  {
+    id: 'bp-1',
+    communityId: 'debate-club',
+    communityName: 'b/DebateClub',
+    authorName: 'Alex Rivers',
+    authorHandle: '@alex_rivers',
+    timeAgo: '2h ago',
+    title: 'Should AI-generated art be allowed in mainstream design competitions?',
+    description:
+      'With generative tools becoming part of everyday workflows, where do we draw the line between creative direction and automated output? Share your stance below.',
+    category: 'Debate',
+    isDebate: true,
+    upvotes: 428,
+    downvotes: 34,
+    forVotes: 312,
+    againstVotes: 190,
+    comments: [
+      {
+        id: 'bpc-1',
+        authorName: 'Sarah Chen',
+        text: 'A separate AI-assisted category keeps both traditional craft and new workflows fair.',
+        timeAgo: '1h ago',
+      },
+      {
+        id: 'bpc-2',
+        authorName: 'Jamie Sun',
+        text: 'Agree — judging prompt craft alongside hand-drawn illustration without disclosure hurts artists.',
+        timeAgo: '42m ago',
+      },
+    ],
+  },
+  {
+    id: 'bp-2',
+    communityId: 'hyderabad-local',
+    communityName: 'b/HyderabadLocal',
+    authorName: 'Ananya Reddy',
+    authorHandle: '@ananya_hyd',
+    timeAgo: '3h ago',
+    title: 'Best late-night Irani chai & bun maska spots around Madhapur and Jubilee Hills?',
+    description:
+      'Looking for cozy spots open past 11 PM with good seating for a small weekend meetup near Hitech City.',
+    category: 'Local Guide',
+    isDebate: false,
+    upvotes: 286,
+    downvotes: 9,
+    comments: [
+      {
+        id: 'bpc-3',
+        authorName: 'Karthik Rao',
+        text: 'Niloufer Lounge in Jubilee Hills is unbeatable for late-night chai and osmania biscuits.',
+        timeAgo: '2h ago',
+      },
+    ],
+  },
+  {
+    id: 'bp-3',
+    communityId: 'indie-makers',
+    communityName: 'b/IndieMakers',
+    authorName: 'Jamie Sun',
+    authorHandle: '@jamie_codes',
+    timeAgo: '5h ago',
+    title: 'Bootstrapping vs raising a pre-seed round for consumer social apps in 2026',
+    description:
+      'Do indie founders have a better shot staying lean and community-funded, or does consumer growth still require VC runway?',
+    category: 'Debate',
+    isDebate: true,
+    upvotes: 194,
+    downvotes: 18,
+    forVotes: 148,
+    againstVotes: 64,
+    comments: [
+      {
+        id: 'bpc-4',
+        authorName: 'Marcus',
+        text: 'Stay lean until retention curves are undeniable — distribution beats big burn every time.',
+        timeAgo: '3h ago',
+      },
+    ],
+  },
+  {
+    id: 'bp-4',
+    communityId: 'creative-hub',
+    communityName: 'b/CreativeHub',
+    authorName: 'Sarah Chen',
+    authorHandle: '@sarah_c',
+    timeAgo: '6h ago',
+    title: 'Micro-interactions that make mobile feeds feel alive without hurting battery',
+    description:
+      'Sharing our checklist for GPU-only CSS animations, spring easing curves, and respecting prefers-reduced-motion.',
+    category: 'Showcase',
+    isDebate: false,
+    upvotes: 162,
+    downvotes: 6,
+    comments: [],
+  },
+];

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, ChevronLeft, ChevronRight, Flame } from 'lucide-react';
 import { postService } from '@/services';
 import { useAppStore, useToastStore } from '@/store';
-import { Avatar, Badge, Button, RightPanelCardSkeleton } from '@/components/ui';
+import { Avatar, AdaptiveModal, Badge, Button, RightPanelCardSkeleton } from '@/components/ui';
 
 const EMPTY_OBJECT = Object.freeze({});
 
@@ -17,17 +17,20 @@ export function RightPanel() {
   const userDirectory = rawUserDirectory || EMPTY_OBJECT;
   const session = useAppStore((s) => s.session);
 
+  const [allSuggested, setAllSuggested] = useState([]);
   const [suggested, setSuggested] = useState([]);
   const [vibes, setVibes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pendingFollow, setPendingFollow] = useState({});
   const suggestedRowRef = useRef(null);
+  const [seeAllOpen, setSeeAllOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
     Promise.all([postService.getSuggestedUsers(), postService.getTrendingVibes()])
       .then(([usersData, vibesData]) => {
         if (!active) return;
+        setAllSuggested(usersData);
         setSuggested(usersData);
         setVibes(vibesData.slice(0, 4));
         setLoading(false);
@@ -136,7 +139,7 @@ export function RightPanel() {
             </div>
             <button
               type="button"
-              onClick={() => navigate('/search')}
+              onClick={() => setSeeAllOpen(true)}
               className="focus-ring rounded-md text-xs font-semibold text-hubble-primary hover:underline dark:text-cosmic-accent"
             >
               See All
@@ -238,6 +241,55 @@ export function RightPanel() {
           ))}
         </ul>
       </section>
+
+      {/* Complete Suggested Users Modal */}
+      <AdaptiveModal
+        open={seeAllOpen}
+        onClose={() => setSeeAllOpen(false)}
+        title="Suggested for You"
+        subtitle="Connect with creators and Hubbers across HiHubble"
+        maxWidthClass="md:max-w-md"
+      >
+        <ul className="max-h-96 space-y-3 overflow-y-auto pr-1">
+          {allSuggested.map((user) => {
+            const isConnected = Boolean(followedAuthors[user.name]);
+            const liveHubbedCount = userDirectory[user.name]?.hubbedCount;
+            const followersLabel =
+              typeof liveHubbedCount === 'number'
+                ? `${liveHubbedCount.toLocaleString()} Hubbing`
+                : user.followersText;
+            return (
+              <li key={user.id} className="flex items-center gap-2.5">
+                <Avatar src={user.avatar} name={user.name} size="sm" shape="rounded-square" ring />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1">
+                    <span className="truncate text-sm font-semibold text-hubble-textPrimary dark:text-white">
+                      {user.name}
+                    </span>
+                    {user.isVerified && (
+                      <CheckCircle2
+                        className="h-3.5 w-3.5 shrink-0 text-hubble-brandDeep dark:text-cosmic-accent"
+                        aria-label="Verified creator"
+                      />
+                    )}
+                  </div>
+                  <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                    {followersLabel}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant={isConnected ? 'secondary' : 'primary'}
+                  loading={Boolean(pendingFollow[user.name])}
+                  onClick={() => handleToggleFollow(user)}
+                >
+                  {isConnected ? 'Connected' : 'Connect'}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </AdaptiveModal>
     </aside>
   );
 }

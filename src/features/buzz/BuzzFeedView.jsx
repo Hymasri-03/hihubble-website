@@ -59,6 +59,7 @@ export function BuzzFeedView({
   const rawUserDirectory = useAppStore((s) => s.userDirectory);
   const followedAuthors = rawFollowedAuthors || EMPTY_OBJECT;
   const userDirectory = rawUserDirectory || EMPTY_OBJECT;
+  const currentUser = useAppStore((s) => s.currentUser);
   const session = useAppStore((s) => s.session);
 
   const [pendingHub, setPendingHub] = useState({});
@@ -81,6 +82,21 @@ export function BuzzFeedView({
     const el = suggestedScrollRef.current;
     if (!el) return;
     el.scrollBy({ left: direction * 220, behavior: 'smooth' });
+  };
+
+  const resolveAuthorProfileId = (post) => {
+    if (post?.authorId) return post.authorId;
+    if (post?.isUserCreated && currentUser?.id) return currentUser.id;
+    const byName = userDirectory[post?.authorName];
+    if (byName?.id) return byName.id;
+    const cleanHandle = (post?.handle || '').replace(/^@/, '').toLowerCase();
+    if (cleanHandle) {
+      const byHandle = Object.values(userDirectory).find(
+        (u) => (u?.handle || '').replace(/^@/, '').toLowerCase() === cleanHandle
+      );
+      if (byHandle?.id) return byHandle.id;
+    }
+    return post?.authorName;
   };
 
   const handleToggleHub = async (user) => {
@@ -115,6 +131,11 @@ export function BuzzFeedView({
     const isBuzzed = Boolean(buzzedPosts[post.id]);
     const isSaved = Boolean(savedPostIds[post.id]);
     const viewsCount = (post.likesCount || 0) * 3 + (post.buzzesCount || 0) * 2 + 1200;
+    const authorProfileId = resolveAuthorProfileId(post);
+    const handleOpenAuthorProfile = (e) => {
+      e.stopPropagation();
+      navigate(`/profile/${encodeURIComponent(authorProfileId)}`);
+    };
 
     return (
       <article
@@ -122,23 +143,41 @@ export function BuzzFeedView({
         className="border-b border-hubble-purpleBorder/60 bg-white px-4 py-3.5 transition-colors hover:bg-hubble-purpleBg/25 dark:border-cosmic-border dark:bg-cosmic-surface/95 dark:hover:bg-cosmic-elevated/40"
       >
         <div className="flex items-start gap-3">
-          <Avatar
-            src={post.authorAvatar}
-            name={post.authorName}
-            size="md"
-            shape="rounded-square"
-            ring
-          />
+          <button
+            type="button"
+            onClick={handleOpenAuthorProfile}
+            aria-label={`View ${post.authorName}'s profile`}
+            className="focus-ring shrink-0 rounded-2xl transition-transform hover:scale-[1.03]"
+          >
+            <Avatar
+              src={post.authorAvatar}
+              name={post.authorName}
+              size="md"
+              shape="rounded-square"
+              ring
+            />
+          </button>
 
           <div className="min-w-0 flex-1">
             {/* Author Row */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex min-w-0 items-baseline gap-1.5">
-                <span className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
+                <button
+                  type="button"
+                  onClick={handleOpenAuthorProfile}
+                  className="focus-ring truncate rounded text-sm font-bold text-hubble-textPrimary hover:text-hubble-primary hover:underline dark:text-white dark:hover:text-cosmic-accent"
+                >
                   {post.authorName}
-                </span>
-                <span className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                  {post.handle} · {post.timeAgo}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenAuthorProfile}
+                  className="focus-ring truncate rounded text-xs text-hubble-textMuted hover:text-hubble-primary hover:underline dark:text-cosmic-muted dark:hover:text-cosmic-accent"
+                >
+                  {post.handle}
+                </button>
+                <span className="shrink-0 text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                  · {post.timeAgo}
                 </span>
               </div>
               <button

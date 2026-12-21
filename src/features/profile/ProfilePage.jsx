@@ -430,11 +430,16 @@ export default function ProfilePage() {
   return (
     <div className="space-y-4">
       {/* Main Profile Card matching Screenshot 3 */}
-      <section className="hubble-card overflow-hidden">
+      <section
+        className="hubble-card overflow-visible"
+        style={{ position: 'relative', isolation: 'isolate' }}
+      >
         {/* Soft Lavender / Custom Cover Banner */}
         <div
-          className="relative h-36 w-full sm:h-44"
+          className="h-36 w-full overflow-hidden rounded-t-3xl sm:h-44"
           style={{
+            position: 'relative',
+            zIndex: 1,
             background:
               currentUser.coverGradient ||
               'linear-gradient(135deg, #ECE6FF 0%, #E5DEFF 55%, #F0EAFF 100%)',
@@ -444,7 +449,7 @@ export default function ProfilePage() {
             <img
               src={currentUser.coverCustomImage}
               alt="Profile cover banner"
-              className="h-full w-full object-cover"
+              className="block h-full w-full object-cover"
             />
           )}
 
@@ -453,7 +458,7 @@ export default function ProfilePage() {
             type="button"
             onClick={() => setSettingsOpen(true)}
             aria-label="Open Settings"
-            className="focus-ring absolute left-3.5 top-3.5 flex h-9 w-9 items-center justify-center rounded-full border border-hubble-purpleBorder/80 bg-white/85 text-[#1E1438] shadow-hubble-sm backdrop-blur-sm transition-colors hover:bg-white dark:border-cosmic-border dark:bg-cosmic-surface/85 dark:text-white"
+            className="focus-ring absolute left-3.5 top-3.5 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-hubble-purpleBorder/80 bg-white/85 text-[#1E1438] shadow-hubble-sm backdrop-blur-sm transition-colors hover:bg-white dark:border-cosmic-border dark:bg-cosmic-surface/85 dark:text-white"
           >
             <SettingsIcon className="h-4 w-4" />
           </button>
@@ -462,7 +467,7 @@ export default function ProfilePage() {
           <button
             type="button"
             onClick={() => setEditCoverOpen(true)}
-            className="focus-ring absolute bottom-3 right-3.5 inline-flex items-center gap-1.5 rounded-full bg-hubble-gradient px-3.5 py-1.5 text-xs font-bold text-white shadow-hubble-sm hover:brightness-105"
+            className="focus-ring absolute bottom-3 right-3.5 z-10 inline-flex items-center gap-1.5 rounded-full bg-hubble-gradient px-3.5 py-1.5 text-xs font-bold text-white shadow-hubble-sm hover:brightness-105"
           >
             <Pencil className="h-3 w-3" aria-hidden="true" />
             Edit
@@ -470,12 +475,18 @@ export default function ProfilePage() {
         </div>
 
         {/* Profile Identity Row (Rounded-Square Avatar + Name/Handle/Bio + Quick Edit) */}
-        <div className="px-4 pb-4 pt-3 sm:px-5">
+        <div
+          className="flex flex-col px-4 pb-4 pt-3 sm:px-5"
+          style={{ position: 'relative', zIndex: 10 }}
+        >
           <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3.5">
+            <div className="flex items-start gap-3.5">
               {/* Rounded-Square Avatar with Camera Badge & Background Upload Progress */}
-              <div className="relative -mt-8 shrink-0">
-                <div className="relative h-[78px] w-[78px] overflow-hidden rounded-2xl border-[3px] border-white bg-[#140E33] shadow-hubble-sm dark:border-cosmic-surface">
+              <div
+                className="shrink-0"
+                style={{ position: 'relative', zIndex: 30, marginTop: '-44px' }}
+              >
+                <div className="relative h-[78px] w-[78px] overflow-hidden rounded-2xl border-[3px] border-white bg-[#140E33] shadow-hubble dark:border-cosmic-surface">
                   <img
                     src={avatarUpload.previewUrl || currentUser.avatarUrl}
                     alt={currentUser.name}
