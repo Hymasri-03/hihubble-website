@@ -7,7 +7,7 @@ import {
   ChevronRight,
   Heart,
   MessageCircle,
-  MoreHorizontal,
+  MoreVertical,
   Repeat2,
   Send,
 } from 'lucide-react';
@@ -16,7 +16,10 @@ import { MOCK_SUGGESTED_USERS } from '@/mocks';
 import { postService } from '@/services';
 import { useAppStore, useToastStore } from '@/store';
 import { Avatar } from '@/components/ui';
-import { formatCompactCount } from '@/utils/format';
+import { formatCompactCount, getExactCommentCount } from '@/utils/format';
+import { getUserProfilePath } from '@/utils/profileNav';
+import { getDynamicHubberCount } from '@/utils/hubCounts';
+import { resolveLiveAuthor } from '@/utils/authorProfile';
 
 function renderCaptionWithHashtags(caption = '', tags = []) {
   const existingText = caption.trim();
@@ -51,16 +54,20 @@ export function BuzzFeedView({
   onSavePost,
   onOpenComments,
   onOpenShare,
+  onOpenMenu,
 }) {
   const navigate = useNavigate();
   const showToast = useToastStore((s) => s.showToast);
 
   const rawFollowedAuthors = useAppStore((s) => s.followedAuthors);
+  const rawHubbedByUsers = useAppStore((s) => s.hubbedByUsers);
   const rawUserDirectory = useAppStore((s) => s.userDirectory);
   const followedAuthors = rawFollowedAuthors || EMPTY_OBJECT;
+  const hubbedByUsers = rawHubbedByUsers || [];
   const userDirectory = rawUserDirectory || EMPTY_OBJECT;
   const currentUser = useAppStore((s) => s.currentUser);
   const session = useAppStore((s) => s.session);
+  const relState = { currentUser, followedAuthors, hubbedByUsers };
 
   const [pendingHub, setPendingHub] = useState({});
   const suggestedScrollRef = useRef(null);
@@ -107,7 +114,7 @@ export function BuzzFeedView({
     }
     setPendingHub((prev) => ({ ...prev, [user.name]: true }));
     try {
-      const isNowHubbed = await postService.toggleFollow(user.name, {
+      await postService.toggleFollow(user.name, {
         id: user.id,
         handle: user.handle,
         avatar: user.avatar,
@@ -115,10 +122,6 @@ export function BuzzFeedView({
         roleBadge: user.roleBadge,
         joinedDate: user.joinedDate,
       });
-      showToast(
-        isNowHubbed ? `Hubbed ${user.name}` : `Unhubbed ${user.name}`,
-        'success'
-      );
     } catch {
       showToast('Could not update Hub status', 'error');
     } finally {
@@ -137,6 +140,8 @@ export function BuzzFeedView({
       navigate(`/profile/${encodeURIComponent(authorProfileId)}`);
     };
 
+    const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
+
     return (
       <article
         key={post.id}
@@ -146,12 +151,12 @@ export function BuzzFeedView({
           <button
             type="button"
             onClick={handleOpenAuthorProfile}
-            aria-label={`View ${post.authorName}'s profile`}
+            aria-label={`View ${liveAuthor.name}'s profile`}
             className="focus-ring shrink-0 rounded-2xl transition-transform hover:scale-[1.03]"
           >
             <Avatar
-              src={post.authorAvatar}
-              name={post.authorName}
+              src={liveAuthor.avatar}
+              name={liveAuthor.name}
               size="md"
               shape="rounded-square"
               ring
@@ -167,14 +172,14 @@ export function BuzzFeedView({
                   onClick={handleOpenAuthorProfile}
                   className="focus-ring truncate rounded text-sm font-bold text-hubble-textPrimary hover:text-hubble-primary hover:underline dark:text-white dark:hover:text-cosmic-accent"
                 >
-                  {post.authorName}
+                  {liveAuthor.name}
                 </button>
                 <button
                   type="button"
                   onClick={handleOpenAuthorProfile}
                   className="focus-ring truncate rounded text-xs text-hubble-textMuted hover:text-hubble-primary hover:underline dark:text-cosmic-muted dark:hover:text-cosmic-accent"
                 >
-                  {post.handle}
+                  {liveAuthor.handle}
                 </button>
                 <span className="shrink-0 text-xs text-hubble-textMuted dark:text-cosmic-muted">
                   · {post.timeAgo}
@@ -182,11 +187,18 @@ export function BuzzFeedView({
               </div>
               <button
                 type="button"
-                aria-label="More post options"
-                onClick={() => onOpenShare(post.id)}
-                className="focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-hubble-textMuted hover:bg-hubble-purpleBg dark:text-cosmic-muted dark:hover:bg-cosmic-elevated"
+                aria-label="Post options"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onOpenMenu) {
+                    onOpenMenu(post.id);
+                  } else {
+                    onOpenShare(post.id);
+                  }
+                }}
+                className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
               >
-                <MoreHorizontal className="h-4 w-4" />
+                <MoreVertical className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -203,7 +215,7 @@ export function BuzzFeedView({
                 className="focus-ring inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
               >
                 <MessageCircle className="h-4 w-4" />
-                <span>{formatCompactCount(post.commentsCount || 0)}</span>
+                <span>{getExactCommentCount(post)}</span>
               </button>
 
               <button
@@ -316,27 +328,38 @@ export function BuzzFeedView({
         >
           {MOCK_SUGGESTED_USERS.map((user) => {
             const isHubbed = Boolean(followedAuthors[user.name]);
-            const liveCount = userDirectory[user.name]?.hubbedCount;
-            const hubbersLabel =
-              typeof liveCount === 'number'
-                ? `${liveCount.toLocaleString()} Hubbing`
-                : user.followersText;
+            const liveCount = getDynamicHubberCount(user.name, relState);
+            const hubbersLabel = `${liveCount} ${liveCount === 1 ? 'Hubber' : 'Hubbers'}`;
 
             return (
               <div
                 key={user.id}
                 className="flex w-[128px] shrink-0 snap-start flex-col items-center justify-between rounded-2xl border border-hubble-purpleBorder/80 bg-white px-3 py-3 text-center shadow-[0_2px_8px_rgba(124,58,237,0.06)] dark:border-cosmic-border dark:bg-cosmic-surface"
               >
-                <Avatar
-                  src={user.avatar}
-                  name={user.name}
-                  size="md"
-                  shape="rounded-square"
-                  ring
-                />
-                <p className="mt-2 w-full truncate text-xs font-bold text-hubble-textPrimary dark:text-white">
-                  {user.name}
-                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(
+                      getUserProfilePath(
+                        { id: user.id, name: user.name, handle: user.handle },
+                        userDirectory,
+                        currentUser
+                      )
+                    )
+                  }
+                  className="focus-ring group flex w-full flex-col items-center rounded-xl"
+                >
+                  <Avatar
+                    src={user.avatar}
+                    name={user.name}
+                    size="md"
+                    shape="rounded-square"
+                    ring
+                  />
+                  <p className="mt-2 w-full truncate text-xs font-bold text-hubble-textPrimary group-hover:text-hubble-primary group-hover:underline dark:text-white dark:group-hover:text-cosmic-accent">
+                    {user.name}
+                  </p>
+                </button>
                 <p className="mt-0.5 w-full truncate text-[10px] font-medium text-hubble-textMuted dark:text-cosmic-muted">
                   {hubbersLabel}
                 </p>

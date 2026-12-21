@@ -405,6 +405,7 @@ export default function ShareHubbsPage() {
       const primary = activeMedia || mediaItems[0];
       const newStory = {
         id: `story_${now}`,
+        authorId: currentUser.id,
         authorName: currentUser.name,
         authorAvatar: currentUser.avatarUrl,
         mediaUri: primary.uri,

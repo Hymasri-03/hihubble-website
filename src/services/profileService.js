@@ -1,5 +1,6 @@
 import { useAppStore } from '@/store/useAppStore';
 import { simulateNetworkDelay } from '@/utils/delay';
+import { getUserHubbedByNames, getUserHubbingNames } from '@/utils/hubCounts';
 
 function resolveUserRecord(name, userDirectory, followedAuthors) {
   const existing = userDirectory?.[name];
@@ -65,8 +66,8 @@ export const profileService = {
         isVerified: Boolean(currentUser.isVerified),
         roleBadge: currentUser.roleBadge,
         joinedDate: currentUser.joinedDate,
-        hubCount: Object.values(followedAuthors).filter(Boolean).length,
-        hubbedCount: Array.from(new Set(hubbedByUsers)).length,
+        hubCount: getUserHubbingNames(currentUser.name, state).length,
+        hubbedCount: getUserHubbedByNames(currentUser.name, state).length,
       };
     } else {
       const directoryList = Object.values(userDirectory);
@@ -84,7 +85,11 @@ export const profileService = {
     const nameLower = (matched.name || '').toLowerCase();
     const handleClean = (matched.handle || '').replace(/^@/, '').toLowerCase();
 
+    const matchedIdLower = (matched.id || '').toLowerCase();
     const userPosts = posts.filter((p) => {
+      if (matchedIdLower && (p.authorId || '').toLowerCase() === matchedIdLower) {
+        return true;
+      }
       if (isCurrentUser) {
         return (
           Boolean(p.isUserCreated) ||
@@ -100,32 +105,39 @@ export const profileService = {
 
     const buzzPosts = userPosts.filter((p) => Boolean(p.isTrendingBuzz));
 
-    // Build deterministic Hubbing & Hubbed user lists from existing userDirectory records
-    const allOtherUsers = Object.values(userDirectory).filter(
-      (u) => u?.id && u.id !== matched.id && u.name !== matched.name
-    );
+    // Derive actual Hubbing & Hubbed user lists dynamically from relationship records
+    const hubbingNames = getUserHubbingNames(matched.name, state);
+    const hubbedNames = getUserHubbedByNames(matched.name, state);
 
-    const hubbingUsers = isCurrentUser
-      ? Object.keys(followedAuthors)
-          .filter((name) => Boolean(followedAuthors[name]))
-          .map((name) => resolveUserRecord(name, userDirectory, followedAuthors))
-      : allOtherUsers.slice(0, Math.min(allOtherUsers.length, 4)).map((u) => ({
-          ...u,
-          isFollowing: Boolean(followedAuthors[u.name]),
-        }));
+    const resolveMember = (memberName) => {
+      if (
+        currentUser &&
+        currentUser.name &&
+        currentUser.name.toLowerCase() === memberName.toLowerCase()
+      ) {
+        return {
+          id: currentUser.id,
+          name: currentUser.name,
+          handle: currentUser.handle,
+          avatar: currentUser.avatarUrl,
+          isVerified: Boolean(currentUser.isVerified),
+          roleBadge: currentUser.roleBadge,
+          joinedDate: currentUser.joinedDate,
+          isCurrentUser: true,
+          isFollowing: false,
+        };
+      }
+      return resolveUserRecord(memberName, userDirectory, followedAuthors);
+    };
 
-    const hubbedUsers = isCurrentUser
-      ? Array.from(new Set(hubbedByUsers)).map((name) =>
-          resolveUserRecord(name, userDirectory, followedAuthors)
-        )
-      : allOtherUsers.slice(0, Math.min(allOtherUsers.length, 6)).map((u) => ({
-          ...u,
-          isFollowing: Boolean(followedAuthors[u.name]),
-        }));
+    const hubbingUsers = hubbingNames.map(resolveMember);
+    const hubbedUsers = hubbedNames.map(resolveMember);
 
     return {
       profile: {
         ...matched,
+        hubCount: hubbingUsers.length,
+        hubbedCount: hubbedUsers.length,
         isCurrentUser,
         isFollowing: Boolean(followedAuthors[matched.name]),
       },

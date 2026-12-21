@@ -8,6 +8,7 @@ import {
   Film,
   Image as ImageIcon,
   Mic,
+  MoreVertical,
   Music2,
   Pause,
   Pencil,
@@ -45,12 +46,16 @@ import {
 } from '@/components/ui';
 import { CreateHubModal } from '@/features/create/CreateHubModal';
 import { MusicBadge } from '@/features/music';
+import { PostOptionsMenuModal } from '@/features/posts/PostOptionsMenuModal';
 import { SettingsModal } from '@/features/settings/SettingsModal';
 import { EditProfileModal } from './EditProfileModal';
 import { EditCoverModal } from './EditCoverModal';
 import { AdjustMaskModal } from './AdjustMaskModal';
 import { MaskIcon, MaskSelectorModal } from './MaskSelectorModal';
 import { createLocalMediaUrl, formatCompactCount } from '@/utils/format';
+import { getUserProfilePath } from '@/utils/profileNav';
+import { getDynamicHubberCount } from '@/utils/hubCounts';
+import { resolveLiveAuthor } from '@/utils/authorProfile';
 
 const PROFILE_ICON_TABS = [
   { id: 'posts', label: 'Your Posts', icon: ImageIcon },
@@ -73,6 +78,7 @@ export default function ProfilePage() {
   const avatarUpload = useUploadStore((s) => s.avatarUpload);
   const session = useAppStore((s) => s.session);
   const rawSavedPostIds = useAppStore((s) => s.savedPostIds);
+  const rawHiddenPostIds = useAppStore((s) => s.hiddenPostIds);
   const rawSavedMusicIds = useAppStore((s) => s.savedMusicIds);
   const rawSavedConcertIds = useAppStore((s) => s.savedConcertIds);
   const rawSavedPodcastIds = useAppStore((s) => s.savedPodcastIds);
@@ -85,6 +91,7 @@ export default function ProfilePage() {
   const rawTaggedPeople = useAppStore((s) => s.taggedPeople);
   const rawConcertBookings = useAppStore((s) => s.concertBookings);
   const savedPostIds = rawSavedPostIds || EMPTY_OBJECT;
+  const hiddenPostIds = rawHiddenPostIds || EMPTY_OBJECT;
   const savedMusicIds = rawSavedMusicIds || EMPTY_OBJECT;
   const savedConcertIds = rawSavedConcertIds || EMPTY_OBJECT;
   const savedPodcastIds = rawSavedPodcastIds || EMPTY_OBJECT;
@@ -136,6 +143,7 @@ export default function ProfilePage() {
   const [pendingAvatar, setPendingAvatar] = useState(null); // { src, maskId }
   const [hubbersModalOpen, setHubbersModalOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [menuPost, setMenuPost] = useState(null);
 
   useEffect(() => {
     const unsubscribe = subscribeAudioState((key) => setPlayingSavedKey(key));
@@ -171,15 +179,15 @@ export default function ProfilePage() {
     };
   }, [storePostsCount, showToast]);
 
-  const userPosts = posts.filter((p) => p.isUserCreated);
+  const userPosts = posts.filter((p) => p.isUserCreated && !hiddenPostIds[p.id]);
   const savedPosts = useMemo(() => {
     const seen = new Set();
     return posts.filter((p) => {
-      if (!savedPostIds[p.id] || seen.has(p.id)) return false;
+      if (!savedPostIds[p.id] || hiddenPostIds[p.id] || seen.has(p.id)) return false;
       seen.add(p.id);
       return true;
     });
-  }, [posts, savedPostIds]);
+  }, [posts, savedPostIds, hiddenPostIds]);
 
   const savedConcerts = useMemo(() => {
     const seen = new Set();
@@ -317,11 +325,7 @@ export default function ProfilePage() {
     }
     setPendingFollow((prev) => ({ ...prev, [member.name]: true }));
     try {
-      const nowConnected = await postService.toggleFollow(member.name, member);
-      showToast(
-        nowConnected ? `Connected with ${member.name}` : `Disconnected from ${member.name}`,
-        'success'
-      );
+      await postService.toggleFollow(member.name, member);
     } catch {
       showToast('Could not update connection', 'error');
     } finally {
@@ -677,8 +681,40 @@ export default function ProfilePage() {
           />
         ) : (
           <div className="space-y-3">
-            {userPosts.map((post) => (
+            {userPosts.map((post) => {
+              const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
+              return (
               <article key={post.id} className="hubble-card p-4 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <Avatar
+                      src={liveAuthor.avatar || currentUser.avatarUrl}
+                      name={liveAuthor.name || currentUser.name}
+                      size="sm"
+                      shape="rounded-square"
+                      ring
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
+                        {liveAuthor.name || currentUser.name}
+                      </p>
+                      <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                        {liveAuthor.handle || currentUser.handle} · {post.timeAgo || 'Just now'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMenuPost(post);
+                    }}
+                    aria-label="Post options"
+                    className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
+                  >
+                    <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
                 {post.music && (
                   <MusicBadge variant="post" contextId={`profile-${post.id}`} music={post.music} />
                 )}
@@ -692,7 +728,8 @@ export default function ProfilePage() {
                   />
                 )}
               </article>
-            ))}
+              );
+            })}
           </div>
         )
       ) : activeTab === 'hubclips' ? (
@@ -966,38 +1003,70 @@ export default function ProfilePage() {
                   <Bookmark className="h-3.5 w-3.5 text-hubble-primary dark:text-cosmic-accent" />
                   Saved Hubs
                 </p>
-                {savedPosts.map((post) => (
+                {savedPosts.map((post) => {
+                  const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
+                  return (
                   <article
                     key={post.id}
                     className="space-y-2.5 rounded-2xl border border-hubble-purpleBorder/70 bg-hubble-inputBg p-3.5 dark:border-cosmic-border dark:bg-cosmic-elevated/60"
                   >
                     <div className="flex items-center justify-between gap-2.5">
-                      <div className="flex min-w-0 items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          navigate(
+                            getUserProfilePath(
+                              {
+                                id: liveAuthor.id || post.authorId,
+                                name: liveAuthor.name,
+                                handle: liveAuthor.handle,
+                                isUserCreated: post.isUserCreated,
+                              },
+                              userDirectory,
+                              currentUser
+                            )
+                          )
+                        }
+                        className="focus-ring group flex min-w-0 items-center gap-2.5 rounded-xl text-left"
+                      >
                         <Avatar
-                          src={post.authorAvatar}
-                          name={post.authorName}
+                          src={liveAuthor.avatar}
+                          name={liveAuthor.name}
                           size="sm"
                           shape="rounded-square"
                           ring
                         />
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
-                            {post.authorName}
+                          <p className="truncate text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary group-hover:underline dark:text-white dark:group-hover:text-cosmic-accent">
+                            {liveAuthor.name}
                           </p>
                           <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                            {post.handle}
+                            {liveAuthor.handle}
                           </p>
                         </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveSavedPost(post.id)}
-                        aria-label="Remove Hub from Saved"
-                        title="Remove from Saved"
-                        className="focus-ring flex h-8 w-8 items-center justify-center rounded-xl border border-hubble-purpleBorder text-hubble-primary hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:text-cosmic-accent"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
                       </button>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMenuPost(post);
+                          }}
+                          aria-label="Post options"
+                          className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
+                        >
+                          <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSavedPost(post.id)}
+                          aria-label="Remove Hub from Saved"
+                          title="Remove from Saved"
+                          className="focus-ring flex h-8 w-8 items-center justify-center rounded-xl border border-hubble-purpleBorder text-hubble-primary hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:text-cosmic-accent"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                     {post.music && (
                       <MusicBadge variant="post" contextId={`saved-${post.id}`} music={post.music} />
@@ -1006,7 +1075,8 @@ export default function ProfilePage() {
                       {post.caption}
                     </p>
                   </article>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -1430,7 +1500,20 @@ export default function ProfilePage() {
               const isConnected = Boolean(followedAuthors[member.name]);
               return (
                 <li key={member.id} className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHubbersModalOpen(false);
+                      navigate(
+                        getUserProfilePath(
+                          { id: member.id, name: member.name, handle: member.handle },
+                          userDirectory,
+                          currentUser
+                        )
+                      );
+                    }}
+                    className="focus-ring group flex min-w-0 flex-1 items-center gap-2.5 rounded-xl text-left"
+                  >
                     <Avatar
                       src={member.avatar}
                       name={member.name}
@@ -1439,21 +1522,27 @@ export default function ProfilePage() {
                       ring
                     />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-hubble-textPrimary dark:text-white">
+                      <p className="truncate text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary group-hover:underline dark:text-white dark:group-hover:text-cosmic-accent">
                         {member.name}
                       </p>
                       <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                        {member.handle} · {(member.hubbedCount ?? 0).toLocaleString()} Hubbing
+                        {member.handle} ·{' '}
+                        {getDynamicHubberCount(member.name, {
+                          currentUser,
+                          followedAuthors,
+                          hubbedByUsers,
+                        })}{' '}
+                        Hubbers
                       </p>
                     </div>
-                  </div>
+                  </button>
                   <Button
                     size="sm"
                     variant={isConnected ? 'secondary' : 'primary'}
                     loading={Boolean(pendingFollow[member.name])}
                     onClick={() => handleToggleMemberHub(member)}
                   >
-                    {isConnected ? 'Hubbers' : 'Connect'}
+                    {isConnected ? 'Hubbers' : 'Hub'}
                   </Button>
                 </li>
               );
@@ -1493,6 +1582,7 @@ export default function ProfilePage() {
         onSave={handleSaveAdjustedAvatar}
       />
       <CreateHubModal open={composerOpen} onClose={() => setComposerOpen(false)} initialMode="post" />
+      <PostOptionsMenuModal post={menuPost} onClose={() => setMenuPost(null)} />
     </div>
   );
 }
