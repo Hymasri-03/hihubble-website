@@ -61,6 +61,7 @@ import { formatCompactCount, getExactCommentCount } from '@/utils/format';
 import { getUserProfilePath } from '@/utils/profileNav';
 import { getDynamicHubberCount } from '@/utils/hubCounts';
 import { resolveLiveAuthor } from '@/utils/authorProfile';
+import { readSessionState, writeSessionState } from '@/utils/navigation';
 
 const FLOATING_HEARTS = [
   { id: 'fh1', anim: 'animate-love-float-1', size: 'h-4 w-4', color: '#FF3B8A', delay: '0ms', offset: '-left-1 top-0' },
@@ -215,9 +216,15 @@ export default function PhaseRouteView({ section }) {
 
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(null);
-  const [feedTab, setFeedTab] = useState('for-you');
+  const [feedTab, setFeedTab] = useState(() =>
+    readSessionState('hihubble_home_feed_tab', 'for-you')
+  );
   const [tabTransitionDir, setTabTransitionDir] = useState('right');
   const [profileTab, setProfileTab] = useState('hubs');
+
+  useEffect(() => {
+    writeSessionState('hihubble_home_feed_tab', feedTab);
+  }, [feedTab]);
 
   const tabScrollPosRef = useRef({ 'for-you': 0, following: 0, buzz: 0 });
   const loadedSectionsRef = useRef({});
@@ -229,6 +236,7 @@ export default function PhaseRouteView({ section }) {
   const [activeStoryGroup, setActiveStoryGroup] = useState(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerMode, setComposerMode] = useState('post');
+  const [composerBuzzMode, setComposerBuzzMode] = useState(false);
 
   const [clips, setClips] = useState(() => useAppStore.getState().hubclips || EMPTY_ARRAY);
   const [activeClipIndex, setActiveClipIndex] = useState(0);
@@ -798,6 +806,12 @@ export default function PhaseRouteView({ section }) {
               onOpenComments={(postId) => setCommentsPostId(postId)}
               onOpenShare={(postId) => setSharePostId(postId)}
               onOpenMenu={(postId) => setMenuPostId(postId)}
+              onCreateBuzzPost={() => {
+                if (guardGuestWrite()) return;
+                setComposerMode('post');
+                setComposerBuzzMode(true);
+                setComposerOpen(true);
+              }}
             />
           ) : posts.length === 0 ? (
             <EmptyState
@@ -1967,11 +1981,15 @@ export default function PhaseRouteView({ section }) {
         onClose={() => setActiveStoryGroup(null)}
       />
 
-      {/* Local Post/Story Composer trigger for Home & Profile buttons */}
+      {/* Local Post/Story Composer trigger for Home, Buzz & Profile buttons */}
       <CreateHubModal
         open={composerOpen}
-        onClose={() => setComposerOpen(false)}
+        onClose={() => {
+          setComposerOpen(false);
+          setComposerBuzzMode(false);
+        }}
         initialMode={composerMode}
+        isBuzzPost={composerBuzzMode}
       />
 
       {/* Post & HubClip Comments Modal */}

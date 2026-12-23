@@ -6,7 +6,9 @@ import {
   Camera,
   Clock,
   Film,
+  Heart,
   Image as ImageIcon,
+  MessageCircle,
   Mic,
   MoreVertical,
   Music2,
@@ -20,13 +22,12 @@ import {
   UserPlus,
   Video,
   X,
+  Zap,
 } from 'lucide-react';
 import {
-  concertService,
   hubclipService,
   mediaUploadService,
   musicService,
-  podcastService,
   postService,
 } from '@/services';
 import {
@@ -52,16 +53,20 @@ import { EditProfileModal } from './EditProfileModal';
 import { EditCoverModal } from './EditCoverModal';
 import { AdjustMaskModal } from './AdjustMaskModal';
 import { MaskIcon, MaskSelectorModal } from './MaskSelectorModal';
-import { createLocalMediaUrl, formatCompactCount } from '@/utils/format';
+import { createLocalMediaUrl, formatCompactCount, getExactCommentCount } from '@/utils/format';
 import { getUserProfilePath } from '@/utils/profileNav';
-import { getDynamicHubberCount } from '@/utils/hubCounts';
+import {
+  getDynamicHubberCount,
+  getUserHubbedByNames,
+  getUserHubbingNames,
+} from '@/utils/hubCounts';
 import { resolveLiveAuthor } from '@/utils/authorProfile';
+import { readSessionState, writeSessionState } from '@/utils/navigation';
 
 const PROFILE_ICON_TABS = [
   { id: 'posts', label: 'Your Posts', icon: ImageIcon },
   { id: 'hubclips', label: 'Hubclips', icon: Video },
   { id: 'saved', label: 'Saved Hubbs', icon: Bookmark },
-  { id: 'concerts', label: 'Virtual Concerts', icon: Radio },
   { id: 'tagged', label: 'Tagged', icon: Tag },
 ];
 
@@ -78,31 +83,29 @@ export default function ProfilePage() {
   const avatarUpload = useUploadStore((s) => s.avatarUpload);
   const session = useAppStore((s) => s.session);
   const rawSavedPostIds = useAppStore((s) => s.savedPostIds);
+  const rawSavedPostTimestamps = useAppStore((s) => s.savedPostTimestamps);
+  const rawLikedPosts = useAppStore((s) => s.likedPosts);
+  const rawBuzzedPosts = useAppStore((s) => s.buzzedPosts);
+  const rawStorePosts = useAppStore((s) => s.posts);
   const rawHiddenPostIds = useAppStore((s) => s.hiddenPostIds);
   const rawSavedMusicIds = useAppStore((s) => s.savedMusicIds);
-  const rawSavedConcertIds = useAppStore((s) => s.savedConcertIds);
-  const rawSavedPodcastIds = useAppStore((s) => s.savedPodcastIds);
   const rawStoreSongs = useAppStore((s) => s.songs);
-  const rawStoreConcerts = useAppStore((s) => s.concerts);
-  const rawStorePodcasts = useAppStore((s) => s.podcasts);
   const rawFollowedAuthors = useAppStore((s) => s.followedAuthors);
   const rawUserDirectory = useAppStore((s) => s.userDirectory);
   const rawHubbedByUsers = useAppStore((s) => s.hubbedByUsers);
   const rawTaggedPeople = useAppStore((s) => s.taggedPeople);
-  const rawConcertBookings = useAppStore((s) => s.concertBookings);
   const savedPostIds = rawSavedPostIds || EMPTY_OBJECT;
+  const savedPostTimestamps = rawSavedPostTimestamps || EMPTY_OBJECT;
+  const likedPosts = rawLikedPosts || EMPTY_OBJECT;
+  const buzzedPosts = rawBuzzedPosts || EMPTY_OBJECT;
+  const storePosts = rawStorePosts || EMPTY_ARRAY;
   const hiddenPostIds = rawHiddenPostIds || EMPTY_OBJECT;
   const savedMusicIds = rawSavedMusicIds || EMPTY_OBJECT;
-  const savedConcertIds = rawSavedConcertIds || EMPTY_OBJECT;
-  const savedPodcastIds = rawSavedPodcastIds || EMPTY_OBJECT;
   const storeSongs = rawStoreSongs || EMPTY_ARRAY;
-  const storeConcerts = rawStoreConcerts || EMPTY_ARRAY;
-  const storePodcasts = rawStorePodcasts || EMPTY_ARRAY;
   const followedAuthors = rawFollowedAuthors || EMPTY_OBJECT;
   const userDirectory = rawUserDirectory || EMPTY_OBJECT;
   const hubbedByUsers = rawHubbedByUsers || EMPTY_ARRAY;
   const taggedPeople = rawTaggedPeople || EMPTY_ARRAY;
-  const concertBookings = rawConcertBookings || EMPTY_ARRAY;
   const addTaggedPerson = useAppStore((s) => s.addTaggedPerson);
   const removeTaggedPerson = useAppStore((s) => s.removeTaggedPerson);
   const storePostsCount = useAppStore((s) => (s.posts ? s.posts.length : 0));
@@ -112,11 +115,17 @@ export default function ProfilePage() {
   );
   const [posts, setPosts] = useState(() => useAppStore.getState().posts || EMPTY_ARRAY);
   const [clips, setClips] = useState(() => useAppStore.getState().hubclips || EMPTY_ARRAY);
-  const [hubModalTab, setHubModalTab] = useState('hubbing');
+  const [hubModalTab, setHubModalTab] = useState('hub');
   const [pendingFollow, setPendingFollow] = useState({});
 
-  const [activeTab, setActiveTab] = useState('tagged');
+  const [activeTab, setActiveTab] = useState(() =>
+    readSessionState('hihubble_profile_active_tab', 'tagged')
+  );
   const [taggedSubTab, setTaggedSubTab] = useState('people');
+
+  useEffect(() => {
+    writeSessionState('hihubble_profile_active_tab', activeTab);
+  }, [activeTab]);
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
@@ -127,7 +136,13 @@ export default function ProfilePage() {
       setSearchParams(nextParams, { replace: true });
     }
   }, [searchParams, setSearchParams]);
-  const [savedSubTab, setSavedSubTab] = useState('all'); // 'all' | 'posts' | 'concerts' | 'music' | 'podcasts'
+  const [savedSubTab, setSavedSubTab] = useState(() =>
+    readSessionState('hihubble_profile_saved_subtab', 'all')
+  ); // 'all' | 'posts' | 'concerts' | 'music' | 'podcasts'
+
+  useEffect(() => {
+    writeSessionState('hihubble_profile_saved_subtab', savedSubTab);
+  }, [savedSubTab]);
   const [playingSavedKey, setPlayingSavedKey] = useState(null);
   const [concertSubTab, setConcertSubTab] = useState('upcoming');
   const [cancellingSlotId, setCancellingSlotId] = useState(null);
@@ -144,6 +159,7 @@ export default function ProfilePage() {
   const [hubbersModalOpen, setHubbersModalOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [menuPost, setMenuPost] = useState(null);
+  const [detailPostId, setDetailPostId] = useState(null);
 
   useEffect(() => {
     const unsubscribe = subscribeAudioState((key) => setPlayingSavedKey(key));
@@ -179,24 +195,26 @@ export default function ProfilePage() {
     };
   }, [storePostsCount, showToast]);
 
-  const userPosts = posts.filter((p) => p.isUserCreated && !hiddenPostIds[p.id]);
+  const isSignedInUser = Boolean(session && !session.isGuest);
+  const livePosts = storePosts.length > 0 ? storePosts : posts;
+  const userPosts = livePosts.filter((p) => p.isUserCreated && !hiddenPostIds[p.id]);
   const savedPosts = useMemo(() => {
+    if (!isSignedInUser) return EMPTY_ARRAY;
     const seen = new Set();
-    return posts.filter((p) => {
-      if (!savedPostIds[p.id] || hiddenPostIds[p.id] || seen.has(p.id)) return false;
+    const matched = livePosts.filter((p) => {
+      if (!p?.id || !savedPostIds[p.id] || hiddenPostIds[p.id] || seen.has(p.id)) return false;
       seen.add(p.id);
       return true;
     });
-  }, [posts, savedPostIds, hiddenPostIds]);
+    return matched.sort(
+      (a, b) => (savedPostTimestamps[b.id] || 0) - (savedPostTimestamps[a.id] || 0)
+    );
+  }, [isSignedInUser, livePosts, savedPostIds, savedPostTimestamps, hiddenPostIds]);
 
-  const savedConcerts = useMemo(() => {
-    const seen = new Set();
-    return storeConcerts.filter((c) => {
-      if (!savedConcertIds[c.id] || seen.has(c.id)) return false;
-      seen.add(c.id);
-      return true;
-    });
-  }, [storeConcerts, savedConcertIds]);
+  const activeDetailPost = useMemo(
+    () => (detailPostId ? livePosts.find((p) => p.id === detailPostId) || null : null),
+    [detailPostId, livePosts]
+  );
 
   const savedMusic = useMemo(() => {
     const seen = new Set();
@@ -207,33 +225,17 @@ export default function ProfilePage() {
     });
   }, [storeSongs, savedMusicIds]);
 
-  const savedPodcasts = useMemo(() => {
-    const seen = new Set();
-    return storePodcasts.filter((p) => {
-      if (!savedPodcastIds[p.id] || seen.has(p.id)) return false;
-      seen.add(p.id);
-      return true;
-    });
-  }, [storePodcasts, savedPodcastIds]);
-
-  const totalSavedCount =
-    savedPosts.length + savedConcerts.length + savedMusic.length + savedPodcasts.length;
+  const totalSavedCount = savedPosts.length + savedMusic.length;
 
   const handleRemoveSavedPost = async (postId) => {
     try {
       await postService.toggleSave(postId);
+      if (detailPostId === postId) {
+        setDetailPostId(null);
+      }
       showToast('Removed post from Saved', 'info');
     } catch {
       showToast('Could not remove saved post', 'error');
-    }
-  };
-
-  const handleRemoveSavedConcert = async (concertId) => {
-    try {
-      await concertService.toggleSaveConcert(concertId);
-      showToast('Removed concert from Saved', 'info');
-    } catch {
-      showToast('Could not remove saved concert', 'error');
     }
   };
 
@@ -246,43 +248,13 @@ export default function ProfilePage() {
     }
   };
 
-  const handleRemoveSavedPodcast = async (podcastId) => {
-    try {
-      await podcastService.toggleSavePodcast(podcastId);
-      showToast('Removed podcast from Saved', 'info');
-    } catch {
-      showToast('Could not remove saved podcast', 'error');
-    }
-  };
-
-  const currentUserId = session?.userId || currentUser?.id || 'usr_hymasri';
-  const userConcertBookings = useMemo(
-    () => concertBookings.filter((b) => !b.userId || b.userId === currentUserId),
-    [concertBookings, currentUserId]
-  );
-  const upcomingBookedConcerts = useMemo(
-    () =>
-      userConcertBookings.filter(
-        (b) => b.status === 'upcoming' || b.status === 'live'
-      ),
-    [userConcertBookings]
-  );
-
-  const handleCancelConcertSlot = async (bookingId) => {
-    if (!bookingId || cancellingSlotId) return;
-    setCancellingSlotId(bookingId);
-    try {
-      await concertService.cancelSlot(bookingId);
-      showToast('Virtual concert slot cancelled', 'info');
-    } catch {
-      showToast('Could not cancel slot', 'error');
-    } finally {
-      setCancellingSlotId(null);
-    }
-  };
-
-  const hubbingList = useMemo(() => {
-    return Array.from(new Set(hubbedByUsers)).map((name) => {
+  const hubFollowersList = useMemo(() => {
+    const names = getUserHubbedByNames(currentUser?.name, {
+      currentUser,
+      followedAuthors,
+      hubbedByUsers,
+    });
+    return names.map((name) => {
       const record = userDirectory[name];
       return (
         record || {
@@ -291,31 +263,32 @@ export default function ProfilePage() {
           handle: `@${name.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
           avatar: '',
           roleBadge: 'Hubber on Hi-Hubble',
-          hubbedCount: 0,
         }
       );
     });
-  }, [hubbedByUsers, userDirectory]);
+  }, [currentUser, followedAuthors, hubbedByUsers, userDirectory]);
 
-  const hubbersList = useMemo(() => {
-    return Object.keys(followedAuthors)
-      .filter((name) => Boolean(followedAuthors[name]))
-      .map((name) => {
-        const record = userDirectory[name];
-        return (
-          record || {
-            id: `usr_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
-            name,
-            handle: `@${name.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
-            avatar: '',
-            roleBadge: 'Hubber on Hi-Hubble',
-            hubbedCount: 1,
-          }
-        );
-      });
-  }, [followedAuthors, userDirectory]);
+  const hubsFollowingList = useMemo(() => {
+    const names = getUserHubbingNames(currentUser?.name, {
+      currentUser,
+      followedAuthors,
+      hubbedByUsers,
+    });
+    return names.map((name) => {
+      const record = userDirectory[name];
+      return (
+        record || {
+          id: `usr_${name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+          name,
+          handle: `@${name.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
+          avatar: '',
+          roleBadge: 'Hubber on Hi-Hubble',
+        }
+      );
+    });
+  }, [currentUser, followedAuthors, hubbedByUsers, userDirectory]);
 
-  const activeModalMembers = hubModalTab === 'hubbing' ? hubbingList : hubbersList;
+  const activeModalMembers = hubModalTab === 'hub' ? hubFollowersList : hubsFollowingList;
 
   const handleToggleMemberHub = async (member) => {
     if (!member?.name || pendingFollow[member.name]) return;
@@ -573,8 +546,8 @@ export default function ProfilePage() {
             </button>
           </div>
 
-          {/* 4-Column Stats Row (YOUR POSTS | HUBBING | HUBBERS | HUBS) */}
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {/* 3-Column Stats Row (YOUR POSTS | HUBBERS | HUBS) */}
+          <div className="mt-4 grid grid-cols-3 gap-2">
             <button
               type="button"
               onClick={() => setActiveTab('posts')}
@@ -591,29 +564,13 @@ export default function ProfilePage() {
             <button
               type="button"
               onClick={() => {
-                setHubModalTab('hubbing');
+                setHubModalTab('hub');
                 setHubbersModalOpen(true);
               }}
               className="focus-ring flex flex-col items-center justify-center rounded-2xl border border-hubble-purpleBorder/80 bg-white py-3 text-center shadow-[0_2px_6px_rgba(124,58,237,0.05)] transition-colors hover:bg-hubble-purpleBg/40 dark:border-cosmic-border dark:bg-cosmic-elevated/70"
             >
               <span className="font-display text-lg font-bold text-[#1E1438] dark:text-white">
-                {hubbingList.length}
-              </span>
-              <span className="mt-0.5 text-[10px] font-bold tracking-wider text-hubble-textMuted dark:text-cosmic-muted">
-                HUBBING
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setHubModalTab('hubbers');
-                setHubbersModalOpen(true);
-              }}
-              className="focus-ring flex flex-col items-center justify-center rounded-2xl border border-hubble-purpleBorder/80 bg-white py-3 text-center shadow-[0_2px_6px_rgba(124,58,237,0.05)] transition-colors hover:bg-hubble-purpleBg/40 dark:border-cosmic-border dark:bg-cosmic-elevated/70"
-            >
-              <span className="font-display text-lg font-bold text-[#1E1438] dark:text-white">
-                {hubbersList.length}
+                {hubFollowersList.length}
               </span>
               <span className="mt-0.5 text-[10px] font-bold tracking-wider text-hubble-textMuted dark:text-cosmic-muted">
                 HUBBERS
@@ -622,11 +579,14 @@ export default function ProfilePage() {
 
             <button
               type="button"
-              onClick={() => setActiveTab('hubclips')}
+              onClick={() => {
+                setHubModalTab('hubs');
+                setHubbersModalOpen(true);
+              }}
               className="focus-ring flex flex-col items-center justify-center rounded-2xl border border-hubble-purpleBorder/80 bg-white py-3 text-center shadow-[0_2px_6px_rgba(124,58,237,0.05)] transition-colors hover:bg-hubble-purpleBg/40 dark:border-cosmic-border dark:bg-cosmic-elevated/70"
             >
               <span className="font-display text-lg font-bold text-[#1E1438] dark:text-white">
-                {clips.length}
+                {hubsFollowingList.length}
               </span>
               <span className="mt-0.5 text-[10px] font-bold tracking-wider text-hubble-textMuted dark:text-cosmic-muted">
                 HUBS
@@ -635,11 +595,11 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        {/* 5-Icon Underline Tab Bar */}
+        {/* 4-Icon Underline Tab Bar */}
         <div
           role="tablist"
           aria-label="Profile content tabs"
-          className="grid grid-cols-5 border-t border-hubble-purpleBorder/70 dark:border-cosmic-border"
+          className="grid grid-cols-4 border-t border-hubble-purpleBorder/70 dark:border-cosmic-border"
         >
           {PROFILE_ICON_TABS.map((tab) => {
             const TabIcon = tab.icon;
@@ -764,13 +724,21 @@ export default function ProfilePage() {
           </div>
         )
       ) : activeTab === 'saved' ? (
-        totalSavedCount === 0 ? (
+        !isSignedInUser ? (
+          <EmptyState
+            icon={<Bookmark className="h-7 w-7" />}
+            title="Saved items are private."
+            description="Sign in to view and manage the posts you have saved."
+            actionLabel="Sign In"
+            onAction={() => navigate('/auth')}
+          />
+        ) : totalSavedCount === 0 ? (
           <EmptyState
             icon={<Bookmark className="h-7 w-7" />}
             title="No saved items yet."
-            description="Bookmark your favourite Hubs, Jam music, virtual concerts, and podcasts to find them here anytime."
-            actionLabel="Explore Jam & Hubs"
-            onAction={() => navigate('/jam')}
+            description="Bookmark your favourite Hubs and music to find them here anytime."
+            actionLabel="Explore Home"
+            onAction={() => navigate('/')}
           />
         ) : (
           <section className="hubble-card space-y-4 p-4 sm:p-5">
@@ -784,7 +752,7 @@ export default function ProfilePage() {
                     Saved Collection ({totalSavedCount})
                   </h2>
                   <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                    Hubs, virtual concerts, music &amp; podcasts you bookmarked
+                    Hubs and music you bookmarked
                   </p>
                 </div>
               </div>
@@ -795,9 +763,7 @@ export default function ProfilePage() {
               {[
                 { id: 'all', label: `All (${totalSavedCount})` },
                 { id: 'posts', label: `Hubs (${savedPosts.length})` },
-                { id: 'concerts', label: `Concerts (${savedConcerts.length})` },
                 { id: 'music', label: `Music (${savedMusic.length})` },
-                { id: 'podcasts', label: `Podcasts (${savedPodcasts.length})` },
               ].map((pill) => (
                 <button
                   key={pill.id}
@@ -813,56 +779,6 @@ export default function ProfilePage() {
                 </button>
               ))}
             </div>
-
-            {/* Saved Virtual Concerts */}
-            {(savedSubTab === 'all' || savedSubTab === 'concerts') && savedConcerts.length > 0 && (
-              <div className="space-y-2.5">
-                <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-hubble-textMuted dark:text-cosmic-muted">
-                  <Radio className="h-3.5 w-3.5 text-hubble-primary dark:text-cosmic-accent" />
-                  Saved Virtual Concerts
-                </p>
-                {savedConcerts.map((concert) => (
-                  <div
-                    key={concert.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-hubble-purpleBorder/70 bg-hubble-inputBg p-3 dark:border-cosmic-border dark:bg-cosmic-elevated/60"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <img
-                        src={concert.poster}
-                        alt={concert.title}
-                        className="h-12 w-12 shrink-0 rounded-xl object-cover"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate font-display text-sm font-bold text-hubble-textPrimary dark:text-white">
-                          {concert.title}
-                        </p>
-                        <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                          {concert.artist} · {concert.date} · {concert.time}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => navigate(`/jam?concert=${concert.id}`)}
-                      >
-                        View
-                      </Button>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveSavedConcert(concert.id)}
-                        aria-label={`Remove ${concert.title} from Saved`}
-                        title="Remove from Saved"
-                        className="focus-ring flex h-8 w-8 items-center justify-center rounded-xl border border-hubble-purpleBorder text-hubble-primary hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:text-cosmic-accent"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
 
             {/* Saved Music */}
             {(savedSubTab === 'all' || savedSubTab === 'music') && savedMusic.length > 0 && (
@@ -930,72 +846,6 @@ export default function ProfilePage() {
               </div>
             )}
 
-            {/* Saved Podcasts */}
-            {(savedSubTab === 'all' || savedSubTab === 'podcasts') && savedPodcasts.length > 0 && (
-              <div className="space-y-2.5">
-                <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-hubble-textMuted dark:text-cosmic-muted">
-                  <Mic className="h-3.5 w-3.5 text-hubble-primary dark:text-cosmic-accent" />
-                  Saved Podcasts
-                </p>
-                {savedPodcasts.map((podcast) => {
-                  const key = `saved_podcast_${podcast.id}`;
-                  const isPlaying = playingSavedKey === key;
-                  return (
-                    <div
-                      key={podcast.id}
-                      className="flex items-center justify-between gap-3 rounded-2xl border border-hubble-purpleBorder/70 bg-hubble-inputBg p-3 dark:border-cosmic-border dark:bg-cosmic-elevated/60"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <img
-                          src={podcast.coverUrl}
-                          alt={podcast.title}
-                          className="h-12 w-12 shrink-0 rounded-xl object-cover"
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate font-display text-sm font-bold text-hubble-textPrimary dark:text-white">
-                            {podcast.title}
-                          </p>
-                          <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                            {podcast.host} · {podcast.category} · {podcast.duration}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            toggleAudioClip({
-                              key,
-                              previewUrl: podcast.audioUrl,
-                              clipStartSec: 0,
-                              clipDurationSec: 60,
-                            })
-                          }
-                          aria-label={isPlaying ? `Pause ${podcast.title}` : `Play ${podcast.title}`}
-                          className="focus-ring flex h-8 w-8 items-center justify-center rounded-full bg-hubble-primary text-white"
-                        >
-                          {isPlaying ? (
-                            <Pause className="h-3.5 w-3.5" />
-                          ) : (
-                            <Play className="h-3.5 w-3.5 translate-x-[1px]" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveSavedPodcast(podcast.id)}
-                          aria-label={`Remove ${podcast.title} from Saved`}
-                          title="Remove from Saved"
-                          className="focus-ring flex h-8 w-8 items-center justify-center rounded-xl border border-hubble-purpleBorder text-hubble-primary hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:text-cosmic-accent"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
             {/* Saved Hubs / Posts */}
             {(savedSubTab === 'all' || savedSubTab === 'posts') && savedPosts.length > 0 && (
               <div className="space-y-2.5">
@@ -1005,10 +855,12 @@ export default function ProfilePage() {
                 </p>
                 {savedPosts.map((post) => {
                   const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
+                  const isPostLiked = Boolean(likedPosts[post.id]);
+                  const isPostBuzzed = Boolean(buzzedPosts[post.id]);
                   return (
                   <article
                     key={post.id}
-                    className="space-y-2.5 rounded-2xl border border-hubble-purpleBorder/70 bg-hubble-inputBg p-3.5 dark:border-cosmic-border dark:bg-cosmic-elevated/60"
+                    className="space-y-2.5 rounded-2xl border border-hubble-purpleBorder/70 bg-hubble-inputBg p-3.5 transition-colors hover:border-hubble-primary/50 dark:border-cosmic-border dark:bg-cosmic-elevated/60"
                   >
                     <div className="flex items-center justify-between gap-2.5">
                       <button
@@ -1037,11 +889,15 @@ export default function ProfilePage() {
                           ring
                         />
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary group-hover:underline dark:text-white dark:group-hover:text-cosmic-accent">
-                            {liveAuthor.name}
-                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="truncate text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary group-hover:underline dark:text-white dark:group-hover:text-cosmic-accent">
+                              {liveAuthor.name}
+                            </p>
+                            {post.isTrendingBuzz && <Badge variant="pink">Buzz</Badge>}
+                          </div>
                           <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
                             {liveAuthor.handle}
+                            {post.timeAgo ? ` · ${post.timeAgo}` : ''}
                           </p>
                         </div>
                       </button>
@@ -1060,7 +916,7 @@ export default function ProfilePage() {
                         <button
                           type="button"
                           onClick={() => handleRemoveSavedPost(post.id)}
-                          aria-label="Remove Hub from Saved"
+                          aria-label="Unsave post"
                           title="Remove from Saved"
                           className="focus-ring flex h-8 w-8 items-center justify-center rounded-xl border border-hubble-purpleBorder text-hubble-primary hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:text-cosmic-accent"
                         >
@@ -1071,9 +927,75 @@ export default function ProfilePage() {
                     {post.music && (
                       <MusicBadge variant="post" contextId={`saved-${post.id}`} music={post.music} />
                     )}
-                    <p className="text-sm text-hubble-textBody dark:text-cosmic-muted">
-                      {post.caption}
-                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setDetailPostId(post.id)}
+                      className="focus-ring block w-full space-y-2.5 rounded-xl text-left"
+                    >
+                      {post.caption && (
+                        <p className="text-sm leading-relaxed text-hubble-textBody dark:text-cosmic-muted">
+                          {post.caption}
+                        </p>
+                      )}
+                      {Array.isArray(post.tags) && post.tags.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {post.tags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="text-xs font-semibold text-hubble-primary dark:text-cosmic-accent"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {post.isVideo && (post.videoUrl || post.mediaUri) ? (
+                        <div className="relative overflow-hidden rounded-2xl bg-black">
+                          <video
+                            src={post.videoUrl || post.mediaUri}
+                            poster={post.mediaUri && post.videoUrl ? post.mediaUri : undefined}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            className="max-h-72 w-full object-cover"
+                          />
+                          <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-bold text-white">
+                            <Play className="h-3 w-3" fill="currentColor" />
+                            Video
+                          </span>
+                        </div>
+                      ) : post.mediaUri ? (
+                        <img
+                          src={post.mediaUri}
+                          alt={post.caption || `${liveAuthor.name}'s saved post`}
+                          loading="lazy"
+                          className="max-h-72 w-full rounded-2xl object-cover"
+                        />
+                      ) : null}
+                      <div className="flex items-center gap-4 border-t border-hubble-purpleBorder/50 pt-2 text-xs font-semibold text-hubble-textMuted dark:border-cosmic-border dark:text-cosmic-muted">
+                        <span className="inline-flex items-center gap-1">
+                          <Heart
+                            className={`h-3.5 w-3.5 ${isPostLiked ? 'text-hubble-accentPink' : ''}`}
+                            fill={isPostLiked ? 'currentColor' : 'none'}
+                          />
+                          {formatCompactCount(post.likesCount || 0)}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Zap
+                            className={`h-3.5 w-3.5 ${isPostBuzzed ? 'text-amber-500' : ''}`}
+                            fill={isPostBuzzed ? 'currentColor' : 'none'}
+                          />
+                          {formatCompactCount(post.buzzesCount || 0)}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MessageCircle className="h-3.5 w-3.5 text-hubble-primary dark:text-cosmic-accent" />
+                          {getExactCommentCount(post)}
+                        </span>
+                        <span className="ml-auto text-[11px] font-semibold text-hubble-primary dark:text-cosmic-accent">
+                          View Post
+                        </span>
+                      </div>
+                    </button>
                   </article>
                   );
                 })}
@@ -1082,211 +1004,13 @@ export default function ProfilePage() {
 
             {/* Empty state for filtered sub-tab */}
             {((savedSubTab === 'posts' && savedPosts.length === 0) ||
-              (savedSubTab === 'concerts' && savedConcerts.length === 0) ||
-              (savedSubTab === 'music' && savedMusic.length === 0) ||
-              (savedSubTab === 'podcasts' && savedPodcasts.length === 0)) && (
+              (savedSubTab === 'music' && savedMusic.length === 0)) && (
               <p className="py-6 text-center text-xs font-medium text-hubble-textMuted dark:text-cosmic-muted">
                 No saved items in this category yet.
               </p>
             )}
           </section>
         )
-      ) : activeTab === 'concerts' ? (
-        /* Virtual Concerts: Upcoming Booked Concerts & Booking History */
-        <section className="hubble-card space-y-4 p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-hubble-purpleSoft text-hubble-primary dark:bg-cosmic-elevated dark:text-cosmic-accent">
-                <Radio className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="font-display text-base font-bold text-[#1E1438] dark:text-white">
-                    Virtual Concerts
-                  </h2>
-                  <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-hubble-primary px-1.5 text-[11px] font-bold text-white">
-                    {userConcertBookings.length}
-                  </span>
-                </div>
-                <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                  Your upcoming booked slots and online concert history
-                </p>
-              </div>
-            </div>
-
-            <Button
-              size="sm"
-              leftIcon={<Video className="h-3.5 w-3.5" />}
-              onClick={() => navigate('/jam')}
-            >
-              Explore Concerts
-            </Button>
-          </div>
-
-          <div className="grid grid-cols-2 rounded-2xl border border-hubble-purpleBorder/80 bg-[#FBF9FF] p-1 dark:border-cosmic-border dark:bg-cosmic-elevated/80">
-            <button
-              type="button"
-              onClick={() => setConcertSubTab('upcoming')}
-              className={`focus-ring rounded-xl py-2 text-xs font-bold transition-all ${
-                concertSubTab === 'upcoming'
-                  ? 'bg-hubble-gradient text-white shadow-hubble-sm'
-                  : 'text-hubble-textPrimary dark:text-cosmic-accent'
-              }`}
-            >
-              Upcoming Booked ({upcomingBookedConcerts.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setConcertSubTab('history')}
-              className={`focus-ring rounded-xl py-2 text-xs font-bold transition-all ${
-                concertSubTab === 'history'
-                  ? 'bg-hubble-gradient text-white shadow-hubble-sm'
-                  : 'text-hubble-textPrimary dark:text-cosmic-accent'
-              }`}
-            >
-              Booking History ({userConcertBookings.length})
-            </button>
-          </div>
-
-          {concertSubTab === 'upcoming' ? (
-            upcomingBookedConcerts.length === 0 ? (
-              <EmptyState
-                icon={<Radio className="h-7 w-7" />}
-                title="No upcoming virtual concerts booked."
-                description="Head to HiHubble Jam to book a free online slot for live and upcoming concerts."
-                actionLabel="Browse Virtual Concerts"
-                onAction={() => navigate('/jam')}
-              />
-            ) : (
-              <ul className="space-y-3">
-                {upcomingBookedConcerts.map((booking) => (
-                  <li
-                    key={booking.id}
-                    className="flex flex-col gap-3 rounded-2xl border border-hubble-purpleBorder/80 bg-white p-3.5 shadow-[0_2px_6px_rgba(124,58,237,0.04)] dark:border-cosmic-border dark:bg-cosmic-elevated/60 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <img
-                        src={booking.poster}
-                        alt={booking.concertTitle}
-                        className="h-14 w-14 shrink-0 rounded-xl object-cover"
-                      />
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="truncate font-display text-sm font-bold text-hubble-textPrimary dark:text-white">
-                            {booking.concertTitle}
-                          </p>
-                          <Badge variant={booking.status === 'live' ? 'pink' : 'purple'}>
-                            {booking.status === 'live' ? 'LIVE NOW' : 'Upcoming'}
-                          </Badge>
-                        </div>
-                        <p className="truncate text-xs font-semibold text-hubble-primary dark:text-cosmic-accent">
-                          {booking.artist} · {booking.slotCode}
-                        </p>
-                        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-hubble-textMuted dark:text-cosmic-muted">
-                          <span className="inline-flex items-center gap-1">
-                            <Calendar className="h-3 w-3" />
-                            {booking.date}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="h-3 w-3" />
-                            {booking.time}
-                          </span>
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2">
-                      <Button
-                        size="sm"
-                        leftIcon={<Video className="h-3.5 w-3.5" />}
-                        onClick={() => navigate(`/jam?join=${booking.concertId}`)}
-                      >
-                        Join Concert
-                      </Button>
-                      <button
-                        type="button"
-                        disabled={cancellingSlotId === booking.id}
-                        onClick={() => handleCancelConcertSlot(booking.id)}
-                        aria-label={`Cancel slot for ${booking.concertTitle}`}
-                        className="focus-ring flex h-8 w-8 items-center justify-center rounded-xl border border-hubble-purpleBorder text-hubble-error hover:bg-hubble-error/10 disabled:opacity-50 dark:border-cosmic-border"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )
-          ) : userConcertBookings.length === 0 ? (
-            <EmptyState
-              icon={<Radio className="h-7 w-7" />}
-              title="No concert booking history yet."
-              description="Slots you book for HiHubble Virtual Concerts will be recorded here."
-              actionLabel="Explore Jam Concerts"
-              onAction={() => navigate('/jam')}
-            />
-          ) : (
-            <ul className="space-y-2.5">
-              {userConcertBookings.map((booking) => {
-                const statusVariant =
-                  booking.status === 'live'
-                    ? 'pink'
-                    : booking.status === 'upcoming'
-                      ? 'purple'
-                      : booking.status === 'attended'
-                        ? 'success'
-                        : 'muted';
-                const statusLabel =
-                  booking.status === 'live'
-                    ? 'Live Now'
-                    : booking.status === 'upcoming'
-                      ? 'Upcoming'
-                      : booking.status === 'attended'
-                        ? 'Attended'
-                        : 'Cancelled';
-
-                return (
-                  <li
-                    key={booking.id}
-                    className="flex items-center justify-between gap-3 rounded-2xl border border-hubble-purpleBorder/70 bg-white p-3 dark:border-cosmic-border dark:bg-cosmic-elevated/60"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <img
-                        src={booking.poster}
-                        alt={booking.concertTitle}
-                        className="h-12 w-12 shrink-0 rounded-xl object-cover"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate font-display text-sm font-bold text-hubble-textPrimary dark:text-white">
-                          {booking.concertTitle}
-                        </p>
-                        <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                          {booking.artist} · {booking.date} · {booking.time}
-                        </p>
-                        <p className="mt-0.5 font-mono text-[11px] font-semibold text-hubble-primary dark:text-cosmic-accent">
-                          {booking.slotCode} · Online Only
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 flex-col items-end gap-1.5">
-                      <Badge variant={statusVariant}>{statusLabel}</Badge>
-                      {(booking.status === 'live' || booking.status === 'upcoming') && (
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/jam?join=${booking.concertId}`)}
-                          className="focus-ring rounded text-[11px] font-bold text-hubble-primary hover:underline dark:text-cosmic-accent"
-                        >
-                          Join Concert →
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
       ) : (
         /* Tagged Section matching Screenshot 3 */
         <section className="hubble-card p-4 sm:p-5 space-y-4">
@@ -1448,17 +1172,17 @@ export default function ProfilePage() {
         </section>
       )}
 
-      {/* Hubbing (Followers) & Hubbers (Following) Modal */}
+      {/* Hubbers (Followers) & Hubs (Following) Modal */}
       <AdaptiveModal
         open={hubbersModalOpen}
         onClose={() => setHubbersModalOpen(false)}
         title={
-          hubModalTab === 'hubbing'
-            ? `Hubbing (${hubbingList.length})`
-            : `Hubbers (${hubbersList.length})`
+          hubModalTab === 'hub'
+            ? `Hubbers (${hubFollowersList.length})`
+            : `Hubs (${hubsFollowingList.length})`
         }
         subtitle={
-          hubModalTab === 'hubbing'
+          hubModalTab === 'hub'
             ? 'People who follow you'
             : 'People you follow'
         }
@@ -1466,33 +1190,33 @@ export default function ProfilePage() {
         <div className="mb-4 grid grid-cols-2 rounded-2xl border border-hubble-purpleBorder/80 bg-[#FBF9FF] p-1 dark:border-cosmic-border dark:bg-cosmic-elevated/80">
           <button
             type="button"
-            onClick={() => setHubModalTab('hubbing')}
+            onClick={() => setHubModalTab('hub')}
             className={`focus-ring rounded-xl py-2 text-xs font-bold transition-all ${
-              hubModalTab === 'hubbing'
+              hubModalTab === 'hub'
                 ? 'bg-hubble-gradient text-white shadow-hubble-sm'
                 : 'text-hubble-textPrimary dark:text-cosmic-accent'
             }`}
           >
-            Hubbing ({hubbingList.length})
+            Hubbers ({hubFollowersList.length})
           </button>
           <button
             type="button"
-            onClick={() => setHubModalTab('hubbers')}
+            onClick={() => setHubModalTab('hubs')}
             className={`focus-ring rounded-xl py-2 text-xs font-bold transition-all ${
-              hubModalTab === 'hubbers'
+              hubModalTab === 'hubs'
                 ? 'bg-hubble-gradient text-white shadow-hubble-sm'
                 : 'text-hubble-textPrimary dark:text-cosmic-accent'
             }`}
           >
-            Hubbers ({hubbersList.length})
+            Hubs ({hubsFollowingList.length})
           </button>
         </div>
 
         {activeModalMembers.length === 0 ? (
           <p className="py-6 text-center text-xs font-medium text-hubble-textMuted dark:text-cosmic-muted">
-            {hubModalTab === 'hubbing'
-              ? 'No Hubbing yet. People who follow you will appear here.'
-              : 'No Hubbers yet. People you follow will appear here.'}
+            {hubModalTab === 'hub'
+              ? 'No Hubbers yet. People who follow you will appear here.'
+              : 'No Hubs yet. People you follow will appear here.'}
           </p>
         ) : (
           <ul className="space-y-3">
@@ -1583,6 +1307,184 @@ export default function ProfilePage() {
       />
       <CreateHubModal open={composerOpen} onClose={() => setComposerOpen(false)} initialMode="post" />
       <PostOptionsMenuModal post={menuPost} onClose={() => setMenuPost(null)} />
+
+      {/* Saved Post Detail Modal */}
+      <AdaptiveModal
+        open={Boolean(activeDetailPost)}
+        onClose={() => setDetailPostId(null)}
+        title="Saved Post"
+        maxWidthClass="md:max-w-lg"
+      >
+        {activeDetailPost && (() => {
+          const detailAuthor = resolveLiveAuthor(activeDetailPost, currentUser, userDirectory);
+          const isDetailLiked = Boolean(likedPosts[activeDetailPost.id]);
+          const isDetailBuzzed = Boolean(buzzedPosts[activeDetailPost.id]);
+          const isDetailSaved = Boolean(savedPostIds[activeDetailPost.id]);
+          return (
+            <div className="space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDetailPostId(null);
+                    navigate(
+                      getUserProfilePath(
+                        {
+                          id: detailAuthor.id || activeDetailPost.authorId,
+                          name: detailAuthor.name,
+                          handle: detailAuthor.handle,
+                          isUserCreated: activeDetailPost.isUserCreated,
+                        },
+                        userDirectory,
+                        currentUser
+                      )
+                    );
+                  }}
+                  className="focus-ring group flex min-w-0 items-center gap-2.5 rounded-xl text-left"
+                >
+                  <Avatar
+                    src={detailAuthor.avatar}
+                    name={detailAuthor.name}
+                    size="md"
+                    shape="rounded-square"
+                    ring
+                  />
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <p className="truncate text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary group-hover:underline dark:text-white dark:group-hover:text-cosmic-accent">
+                        {detailAuthor.name}
+                      </p>
+                      {activeDetailPost.isTrendingBuzz && <Badge variant="pink">Trending Buzz</Badge>}
+                    </div>
+                    <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                      {detailAuthor.handle}
+                      {activeDetailPost.timeAgo ? ` · ${activeDetailPost.timeAgo}` : ''}
+                    </p>
+                  </div>
+                </button>
+                <Button
+                  size="sm"
+                  variant={isDetailSaved ? 'secondary' : 'primary'}
+                  onClick={() => handleRemoveSavedPost(activeDetailPost.id)}
+                >
+                  <Bookmark className="mr-1 h-3.5 w-3.5" fill={isDetailSaved ? 'currentColor' : 'none'} />
+                  {isDetailSaved ? 'Saved' : 'Save'}
+                </Button>
+              </div>
+
+              {activeDetailPost.music && (
+                <MusicBadge
+                  variant="post"
+                  contextId={`saved-detail-${activeDetailPost.id}`}
+                  music={activeDetailPost.music}
+                />
+              )}
+
+              {activeDetailPost.caption && (
+                <p className="text-sm leading-relaxed text-hubble-textPrimary dark:text-white">
+                  {activeDetailPost.caption}
+                </p>
+              )}
+
+              {Array.isArray(activeDetailPost.tags) && activeDetailPost.tags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {activeDetailPost.tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="text-xs font-semibold text-hubble-primary dark:text-cosmic-accent"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {activeDetailPost.isVideo && (activeDetailPost.videoUrl || activeDetailPost.mediaUri) ? (
+                <video
+                  src={activeDetailPost.videoUrl || activeDetailPost.mediaUri}
+                  poster={
+                    activeDetailPost.mediaUri && activeDetailPost.videoUrl
+                      ? activeDetailPost.mediaUri
+                      : undefined
+                  }
+                  controls
+                  playsInline
+                  className="max-h-96 w-full rounded-2xl bg-black object-contain"
+                />
+              ) : activeDetailPost.mediaUri ? (
+                <img
+                  src={activeDetailPost.mediaUri}
+                  alt={activeDetailPost.caption || `${detailAuthor.name}'s post`}
+                  className="max-h-96 w-full rounded-2xl object-cover"
+                />
+              ) : null}
+
+              <div className="flex items-center gap-4 border-t border-hubble-purpleBorder/60 pt-3 text-xs font-semibold text-hubble-textMuted dark:border-cosmic-border dark:text-cosmic-muted">
+                <button
+                  type="button"
+                  onClick={() => postService.toggleLike(activeDetailPost.id)}
+                  className={`focus-ring inline-flex items-center gap-1.5 rounded-lg px-2 py-1 transition-colors ${
+                    isDetailLiked
+                      ? 'text-hubble-accentPink'
+                      : 'hover:text-hubble-accentPink'
+                  }`}
+                >
+                  <Heart className="h-4 w-4" fill={isDetailLiked ? 'currentColor' : 'none'} />
+                  {formatCompactCount(activeDetailPost.likesCount || 0)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => postService.toggleBuzz(activeDetailPost.id)}
+                  className={`focus-ring inline-flex items-center gap-1.5 rounded-lg px-2 py-1 transition-colors ${
+                    isDetailBuzzed ? 'text-amber-500' : 'hover:text-amber-500'
+                  }`}
+                >
+                  <Zap className="h-4 w-4" fill={isDetailBuzzed ? 'currentColor' : 'none'} />
+                  {formatCompactCount(activeDetailPost.buzzesCount || 0)}
+                </button>
+                <span className="inline-flex items-center gap-1.5 px-2 py-1">
+                  <MessageCircle className="h-4 w-4 text-hubble-primary dark:text-cosmic-accent" />
+                  {getExactCommentCount(activeDetailPost)}
+                </span>
+              </div>
+
+              {Array.isArray(activeDetailPost.comments) && activeDetailPost.comments.length > 0 && (
+                <div className="max-h-48 space-y-2 overflow-y-auto border-t border-hubble-purpleBorder/60 pt-3 dark:border-cosmic-border">
+                  {activeDetailPost.comments.map((c) => {
+                    const cAuthor = resolveLiveAuthor(c, currentUser, userDirectory);
+                    return (
+                      <div
+                        key={c.id}
+                        className="flex items-start gap-2 rounded-xl bg-hubble-purpleBg/60 px-3 py-2 dark:bg-cosmic-elevated"
+                      >
+                        <Avatar
+                          src={cAuthor.avatar}
+                          name={cAuthor.name}
+                          size="xs"
+                          shape="rounded-square"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-bold text-hubble-textPrimary dark:text-white">
+                              {cAuthor.name}
+                            </span>
+                            <span className="text-[10px] text-hubble-textMuted dark:text-cosmic-muted">
+                              {c.timeAgo}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-hubble-textBody dark:text-cosmic-muted">
+                            {c.text}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+      </AdaptiveModal>
     </div>
   );
 }

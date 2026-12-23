@@ -6,7 +6,6 @@ import {
   LogOut,
   MessagesSquare,
   Moon,
-  Music2,
   Plus,
   Search,
   Send,
@@ -33,11 +32,9 @@ export function MascotMenuModal({ open, onClose, onOpenCreate }) {
   const currentUser = useAppStore((s) => s.currentUser);
   const notifications = useAppStore((s) => s.notifications);
   const chats = useAppStore((s) => s.chats);
-  const concerts = useAppStore((s) => s.concerts);
 
   const unreadAlerts = (notifications || []).filter((n) => n?.isUnread).length;
   const unreadDms = (chats || []).reduce((sum, c) => sum + (c?.unreadCount || 0), 0);
-  const liveConcertCount = (concerts || []).filter((c) => c?.status === 'live').length;
 
   const goTo = (path) => {
     onClose();
@@ -115,14 +112,6 @@ export function MascotMenuModal({ open, onClose, onOpenCreate }) {
       gradient: 'linear-gradient(135deg, #9FA8FF 0%, #5E60CE 100%)',
       icon: <MessagesSquare className="h-5 w-5 text-white" strokeWidth={2} />,
       onClick: () => goTo('/bubbles'),
-    },
-    {
-      key: 'jam',
-      label: 'Jam',
-      gradient: 'linear-gradient(135deg, #C084FC 0%, #EC4899 100%)',
-      badge: liveConcertCount,
-      icon: <Music2 className="h-5 w-5 text-white" strokeWidth={2} />,
-      onClick: () => goTo('/jam'),
     },
     {
       key: 'create',

@@ -45,15 +45,23 @@ export function ShareHubModal({ post, onClose }) {
   const savedPostIds = rawSavedPostIds || EMPTY_OBJECT;
 
   const [sentChatIds, setSentChatIds] = useState({});
+  const [selectedChatIds, setSelectedChatIds] = useState({});
+  const [messageText, setMessageText] = useState('');
+  const [sendingBatch, setSendingBatch] = useState(false);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
 
+  const sendingChatIdsRef = useRef(new Set());
   const dragStartYRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
     setSentChatIds({});
+    setSelectedChatIds({});
+    setMessageText('');
+    setSendingBatch(false);
+    sendingChatIdsRef.current.clear();
     setDragOffsetY(0);
     setIsDragging(false);
   }, [post?.id]);
@@ -85,27 +93,105 @@ export function ShareHubModal({ post, onClose }) {
     return false;
   };
 
-  const handleSendToFriend = async (chat) => {
-    if (guardGuestWrite()) return;
-    if (sentChatIds[chat.id]) return;
-
-    const msg = {
-      id: `msg_share_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+  const buildSharedMessage = (chatId, personalNote = '') => {
+    const cleanNote = typeof personalNote === 'string' ? personalNote.trim() : '';
+    return {
+      id: `msg_share_${post.id}_${chatId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       sender: 'user',
+      senderId: currentUser?.id || '',
       senderName: currentUser?.name || 'You',
-      text: `Shared ${postAuthorName}'s Hub: ${post.caption || shareUrl}`,
-      mediaUri: post.isVideo ? post.videoUrl || post.mediaUri : post.mediaUri || '',
-      isVideo: Boolean(post.isVideo && post.videoUrl),
+      senderAvatar: currentUser?.avatarUrl || '',
+      text: cleanNote,
+      sharedPost: {
+        id: post.id,
+        authorId: liveAuthor.id || post.authorId || '',
+        authorName: liveAuthor.name,
+        authorHandle: liveAuthor.handle,
+        authorAvatar: liveAuthor.avatar,
+        caption: post.caption || '',
+        mediaUri: post.mediaUri || '',
+        videoUrl: post.videoUrl || '',
+        isVideo: Boolean(post.isVideo),
+        timeAgo: post.timeAgo || '',
+        isTrendingBuzz: Boolean(post.isTrendingBuzz),
+        tags: Array.isArray(post.tags) ? post.tags : [],
+      },
       time: formatCurrentTime(),
       read: true,
     };
+  };
+
+  const toggleSelectChat = (chatId) => {
+    if (sentChatIds[chatId]) return;
+    setSelectedChatIds((prev) => {
+      const next = { ...prev };
+      if (next[chatId]) {
+        delete next[chatId];
+      } else {
+        next[chatId] = true;
+      }
+      return next;
+    });
+  };
+
+  const handleSendToFriend = async (chat) => {
+    if (guardGuestWrite()) return;
+    if (sendingBatch || sentChatIds[chat.id] || sendingChatIdsRef.current.has(chat.id)) return;
+
+    setSendingBatch(true);
+    sendingChatIdsRef.current.add(chat.id);
+    const msg = buildSharedMessage(chat.id, messageText);
 
     try {
       await chatService.sendMessage(chat.id, msg);
       await postService.sharePost(post.id);
       setSentChatIds((prev) => ({ ...prev, [chat.id]: true }));
+      onCloseRef.current?.();
     } catch {
       showToast('Could not send to friend', 'error');
+    } finally {
+      sendingChatIdsRef.current.delete(chat.id);
+      setSendingBatch(false);
+    }
+  };
+
+  const selectedChats = chats.filter(
+    (c) => Boolean(selectedChatIds[c.id]) && !sentChatIds[c.id]
+  );
+
+  const handleSendToSelected = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    if (guardGuestWrite()) return;
+    if (sendingBatch || selectedChats.length === 0) return;
+
+    setSendingBatch(true);
+    const noteToSend = messageText;
+    let sentCount = 0;
+
+    try {
+      for (const chat of selectedChats) {
+        if (sentChatIds[chat.id] || sendingChatIdsRef.current.has(chat.id)) continue;
+        sendingChatIdsRef.current.add(chat.id);
+        try {
+          const msg = buildSharedMessage(chat.id, noteToSend);
+          await chatService.sendMessage(chat.id, msg);
+          sentCount += 1;
+          setSentChatIds((prev) => ({ ...prev, [chat.id]: true }));
+        } finally {
+          sendingChatIdsRef.current.delete(chat.id);
+        }
+      }
+
+      if (sentCount > 0) {
+        await postService.sharePost(post.id);
+        setSelectedChatIds({});
+        setMessageText('');
+        onCloseRef.current?.();
+      }
+    } catch {
+      showToast('Could not send to selected recipients', 'error');
+    } finally {
+      setSendingBatch(false);
     }
   };
 
@@ -340,24 +426,51 @@ export function ShareHubModal({ post, onClose }) {
         <div className="space-y-5 overflow-y-auto px-5 py-4">
           {/* SEND TO FRIENDS Section (Real DM Users & Group Chats) */}
           <section aria-label="Send to friends">
-            <p className="mb-2.5 text-[11px] font-bold uppercase tracking-wider text-hubble-textMuted dark:text-cosmic-muted">
-              SEND TO FRIENDS
-            </p>
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-hubble-textMuted dark:text-cosmic-muted">
+                SEND TO FRIENDS
+              </p>
+              {selectedChats.length > 0 && (
+                <span className="rounded-full bg-hubble-purpleSoft px-2 py-0.5 text-[11px] font-bold text-hubble-primary dark:bg-cosmic-elevated dark:text-cosmic-accent">
+                  {selectedChats.length} selected
+                </span>
+              )}
+            </div>
             {chats.length === 0 ? (
               <p className="rounded-2xl bg-hubble-purpleBg/60 px-3 py-4 text-center text-xs text-hubble-textMuted dark:bg-cosmic-elevated dark:text-cosmic-muted">
                 No conversations available yet.
               </p>
             ) : (
-              <ul className="max-h-52 space-y-2.5 overflow-y-auto pr-1">
+              <ul className="max-h-52 space-y-2 overflow-y-auto pr-1">
                 {chats.map((chat) => {
                   const online = isChatOnline(chat);
                   const isSent = Boolean(sentChatIds[chat.id]);
+                  const isSelected = Boolean(selectedChatIds[chat.id]) && !isSent;
                   return (
                     <li
                       key={chat.id}
-                      className="flex items-center justify-between gap-3 rounded-2xl px-1.5 py-1 transition-colors hover:bg-hubble-purpleBg/45 dark:hover:bg-cosmic-elevated/50"
+                      className={`flex items-center justify-between gap-3 rounded-2xl px-2 py-1.5 transition-colors ${
+                        isSelected
+                          ? 'bg-hubble-purpleBg/85 ring-1 ring-hubble-primary/40 dark:bg-cosmic-elevated dark:ring-cosmic-accent/40'
+                          : 'hover:bg-hubble-purpleBg/45 dark:hover:bg-cosmic-elevated/50'
+                      }`}
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={isSent}
+                        onClick={() => toggleSelectChat(chat.id)}
+                        className="focus-ring flex min-w-0 flex-1 items-center gap-2.5 rounded-xl text-left disabled:cursor-default"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                            isSent || isSelected
+                              ? 'border-hubble-primary bg-hubble-primary text-white dark:border-cosmic-accent dark:bg-cosmic-accent'
+                              : 'border-hubble-purpleBorder bg-white dark:border-cosmic-border dark:bg-cosmic-surface'
+                          }`}
+                        >
+                          {(isSent || isSelected) && <Check className="h-3 w-3" strokeWidth={3} />}
+                        </span>
                         <div className="relative shrink-0">
                           <Avatar
                             src={chat.avatar}
@@ -381,11 +494,11 @@ export function ShareHubModal({ post, onClose }) {
                             {chat.status || (chat.isGroup ? 'Group chat' : 'Offline')}
                           </p>
                         </div>
-                      </div>
+                      </button>
 
                       <button
                         type="button"
-                        disabled={isSent}
+                        disabled={isSent || sendingBatch}
                         onClick={() => handleSendToFriend(chat)}
                         className={`focus-ring inline-flex shrink-0 items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all active:scale-95 ${
                           isSent
@@ -406,6 +519,33 @@ export function ShareHubModal({ post, onClose }) {
                   );
                 })}
               </ul>
+            )}
+
+            {/* Optional Personal Message Input + Multi-Recipient Send */}
+            {chats.length > 0 && (
+              <form
+                onSubmit={handleSendToSelected}
+                className="mt-3 flex items-center gap-2 rounded-2xl border border-hubble-purpleBorder bg-hubble-inputBg px-3 py-2 focus-within:border-hubble-primary focus-within:ring-2 focus-within:ring-hubble-primary/20 dark:border-cosmic-border dark:bg-cosmic-elevated"
+              >
+                <input
+                  type="text"
+                  value={messageText}
+                  onChange={(e) => setMessageText(e.target.value)}
+                  placeholder="Write a message..."
+                  aria-label="Write a message"
+                  className="min-w-0 flex-1 bg-transparent text-sm text-hubble-textPrimary placeholder:text-hubble-textMuted focus:outline-none dark:text-white dark:placeholder:text-cosmic-muted"
+                />
+                {selectedChats.length > 0 && (
+                  <button
+                    type="submit"
+                    disabled={sendingBatch}
+                    className="focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-full bg-hubble-gradient px-3.5 py-1.5 text-xs font-bold text-white shadow-hubble-sm transition-all hover:brightness-105 active:scale-95 disabled:opacity-60"
+                  >
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    {selectedChats.length === 1 ? 'Send' : `Send (${selectedChats.length})`}
+                  </button>
+                )}
+              </form>
             )}
           </section>
 

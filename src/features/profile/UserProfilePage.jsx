@@ -34,6 +34,7 @@ import {
   getUserHubbingNames,
 } from '@/utils/hubCounts';
 import { resolveLiveAuthor } from '@/utils/authorProfile';
+import { goBack } from '@/utils/navigation';
 
 const FALLBACK_COVERS = [
   'https://images.unsplash.com/photo-1534447677768-be9c29b29330?q=80&w=1200&auto=format&fit=crop',
@@ -69,14 +70,16 @@ export default function UserProfilePage() {
   const followedAuthors = rawFollowedAuthors || EMPTY_OBJECT;
   const hubbedByUsers = rawHubbedByUsers || [];
   const hiddenPostIds = rawHiddenPostIds || EMPTY_OBJECT;
-  const storePostsLength = useAppStore((s) => (s.posts ? s.posts.length : 0));
+  const rawStorePosts = useAppStore((s) => s.posts);
+  const storePosts = rawStorePosts || [];
+  const storePostsLength = storePosts.length;
 
   const [loading, setLoading] = useState(true);
   const [profileData, setProfileData] = useState(null);
   const [activeTab, setActiveTab] = useState('posts');
   const [pendingFollow, setPendingFollow] = useState({});
   const [listModalOpen, setListModalOpen] = useState(false);
-  const [listModalTab, setListModalTab] = useState('hubbing');
+  const [listModalTab, setListModalTab] = useState('hub');
   const [menuPost, setMenuPost] = useState(null);
 
   // Reset & fetch fresh profile data whenever userId changes so stale user data never flashes
@@ -135,7 +138,7 @@ export default function UserProfilePage() {
       <div className="space-y-4">
         <button
           type="button"
-          onClick={() => navigate(-1)}
+          onClick={() => goBack(navigate, '/')}
           className="focus-ring inline-flex items-center gap-2 rounded-full border border-hubble-purpleBorder bg-white px-3.5 py-2 text-xs font-bold text-hubble-textPrimary shadow-2xs hover:bg-hubble-purpleBg dark:border-cosmic-border dark:bg-cosmic-surface dark:text-cosmic-accent"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -152,7 +155,7 @@ export default function UserProfilePage() {
       <div className="space-y-4">
         <button
           type="button"
-          onClick={() => navigate(-1)}
+          onClick={() => goBack(navigate, '/')}
           className="focus-ring inline-flex items-center gap-2 rounded-full border border-hubble-purpleBorder bg-white px-3.5 py-2 text-xs font-bold text-hubble-textPrimary shadow-2xs hover:bg-hubble-purpleBg dark:border-cosmic-border dark:bg-cosmic-surface dark:text-cosmic-accent"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -207,7 +210,25 @@ export default function UserProfilePage() {
   const displayedPosts = (activeTab === 'buzz' ? userBuzzPosts : userPosts).filter(
     (p) => !hiddenPostIds[p.id]
   );
-  const activeModalUsers = listModalTab === 'hubbing' ? liveHubbingUsers : liveHubbedUsers;
+
+  const userBuzzReplies = storePosts
+    .filter((p) => p?.isTrendingBuzz && !hiddenPostIds[p.id])
+    .flatMap((p) =>
+      (p.comments || [])
+        .filter((c) => {
+          const cAuthor = resolveLiveAuthor(c, currentUser, userDirectory);
+          return (
+            (user.id && cAuthor.id && cAuthor.id.toLowerCase() === user.id.toLowerCase()) ||
+            (user.name && cAuthor.name.toLowerCase() === user.name.toLowerCase())
+          );
+        })
+        .map((c) => ({
+          ...c,
+          parentPostCaption: p.caption,
+          parentPostAuthor: resolveLiveAuthor(p, currentUser, userDirectory).name,
+        }))
+    );
+  const activeModalUsers = listModalTab === 'hubs' ? liveHubbingUsers : liveHubbedUsers;
 
   return (
     <div className="space-y-4">
@@ -215,7 +236,7 @@ export default function UserProfilePage() {
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() => navigate(-1)}
+          onClick={() => goBack(navigate, '/')}
           className="focus-ring inline-flex items-center gap-2 rounded-full border border-hubble-purpleBorder bg-white px-3.5 py-2 text-xs font-bold text-hubble-textPrimary shadow-2xs transition hover:bg-hubble-purpleBg dark:border-cosmic-border dark:bg-cosmic-surface dark:text-cosmic-accent"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -326,7 +347,7 @@ export default function UserProfilePage() {
             </p>
           </div>
 
-          {/* Clickable Posts / Hubbing / Hubbed Stats */}
+          {/* Clickable Posts / Hubbers (Followers) / Hubs (Following) Stats */}
           <div className="mt-4 grid grid-cols-3 gap-2.5 rounded-2xl border border-hubble-purpleBorder/70 bg-hubble-purpleBg/55 p-2 text-center dark:border-cosmic-border dark:bg-cosmic-elevated/60">
             <button
               type="button"
@@ -344,23 +365,7 @@ export default function UserProfilePage() {
             <button
               type="button"
               onClick={() => {
-                setListModalTab('hubbing');
-                setListModalOpen(true);
-              }}
-              className="focus-ring rounded-xl py-1.5 transition hover:bg-white/70 dark:hover:bg-cosmic-surface/70"
-            >
-              <p className="font-display text-base font-bold text-hubble-textPrimary dark:text-white">
-                {hubbingCount}
-              </p>
-              <p className="text-[11px] font-semibold text-hubble-textMuted dark:text-cosmic-muted">
-                Hubbing
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setListModalTab('hubbed');
+                setListModalTab('hub');
                 setListModalOpen(true);
               }}
               className="focus-ring rounded-xl py-1.5 transition hover:bg-white/70 dark:hover:bg-cosmic-surface/70"
@@ -369,7 +374,23 @@ export default function UserProfilePage() {
                 {hubbedCount}
               </p>
               <p className="text-[11px] font-semibold text-hubble-textMuted dark:text-cosmic-muted">
-                Hubbed
+                Hubbers
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setListModalTab('hubs');
+                setListModalOpen(true);
+              }}
+              className="focus-ring rounded-xl py-1.5 transition hover:bg-white/70 dark:hover:bg-cosmic-surface/70"
+            >
+              <p className="font-display text-base font-bold text-hubble-textPrimary dark:text-white">
+                {hubbingCount}
+              </p>
+              <p className="text-[11px] font-semibold text-hubble-textMuted dark:text-cosmic-muted">
+                Hubs
               </p>
             </button>
           </div>
@@ -406,14 +427,14 @@ export default function UserProfilePage() {
               }`}
             >
               <Flame className="h-3.5 w-3.5" aria-hidden="true" />
-              Buzz ({userBuzzPosts.length})
+              Buzz ({userBuzzPosts.length + userBuzzReplies.length})
             </button>
           </div>
         </div>
       </section>
 
       {/* Posts / Buzz Feed */}
-      {displayedPosts.length === 0 ? (
+      {displayedPosts.length === 0 && (activeTab !== 'buzz' || userBuzzReplies.length === 0) ? (
         <EmptyState
           icon={
             activeTab === 'buzz' ? (
@@ -422,11 +443,31 @@ export default function UserProfilePage() {
               <ImageIcon className="h-7 w-7" />
             )
           }
-          title={activeTab === 'buzz' ? 'No Buzz posts yet' : 'No posts shared yet'}
-          description={`${user.name} hasn't shared any ${activeTab === 'buzz' ? 'Buzz highlights' : 'posts'} yet.`}
+          title={activeTab === 'buzz' ? 'No Buzz posts or replies yet' : 'No posts shared yet'}
+          description={`${user.name} hasn't shared any ${activeTab === 'buzz' ? 'Buzz posts or replies' : 'posts'} yet.`}
         />
       ) : (
         <div className="space-y-3">
+          {activeTab === 'buzz' && userBuzzReplies.length > 0 && (
+            <section className="hubble-card space-y-2.5 p-4">
+              <p className="text-xs font-bold uppercase tracking-wider text-hubble-textMuted dark:text-cosmic-muted">
+                Buzz Replies ({userBuzzReplies.length})
+              </p>
+              {userBuzzReplies.map((reply) => (
+                <div
+                  key={reply.id}
+                  className="rounded-2xl border border-hubble-purpleBorder/60 bg-hubble-purpleBg/45 p-3 dark:border-cosmic-border dark:bg-cosmic-elevated/60"
+                >
+                  <p className="text-[11px] font-semibold text-hubble-textMuted dark:text-cosmic-muted">
+                    Replied to {reply.parentPostAuthor} · {reply.timeAgo}
+                  </p>
+                  <p className="mt-1 text-sm text-hubble-textPrimary dark:text-white">
+                    {reply.text}
+                  </p>
+                </div>
+              ))}
+            </section>
+          )}
           {displayedPosts.map((post) => {
             const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
             return (
@@ -517,15 +558,19 @@ export default function UserProfilePage() {
         </div>
       )}
 
-      {/* Hubbing / Hubbed User List Modal */}
+      {/* Hubbers (Followers) & Hubs (Following) User List Modal */}
       <AdaptiveModal
         open={listModalOpen}
         onClose={() => setListModalOpen(false)}
-        title={listModalTab === 'hubbing' ? `${user.name}'s Hubbing` : `${user.name}'s Hubbed`}
+        title={
+          listModalTab === 'hubs'
+            ? `${user.name}'s Hubs (${hubbingCount})`
+            : `${user.name}'s Hubbers (${hubbedCount})`
+        }
         subtitle={
-          listModalTab === 'hubbing'
-            ? `People ${user.name} connects with`
-            : `Hubbers connected with ${user.name}`
+          listModalTab === 'hubs'
+            ? `People ${user.name} follows`
+            : `People who follow ${user.name}`
         }
         maxWidthClass="md:max-w-md"
       >
@@ -533,31 +578,31 @@ export default function UserProfilePage() {
           <div className="flex items-center rounded-full border border-hubble-purpleBorder bg-hubble-purpleBg p-1 dark:border-cosmic-border dark:bg-cosmic-elevated">
             <button
               type="button"
-              onClick={() => setListModalTab('hubbing')}
+              onClick={() => setListModalTab('hub')}
               className={`focus-ring flex-1 rounded-full py-1.5 text-xs font-bold transition ${
-                listModalTab === 'hubbing'
+                listModalTab === 'hub'
                   ? 'bg-hubble-gradient text-white shadow-hubble-sm'
                   : 'text-hubble-textPrimary dark:text-cosmic-accent'
               }`}
             >
-              Hubbing ({hubbingCount})
+              Hubbers ({hubbedCount})
             </button>
             <button
               type="button"
-              onClick={() => setListModalTab('hubbed')}
+              onClick={() => setListModalTab('hubs')}
               className={`focus-ring flex-1 rounded-full py-1.5 text-xs font-bold transition ${
-                listModalTab === 'hubbed'
+                listModalTab === 'hubs'
                   ? 'bg-hubble-gradient text-white shadow-hubble-sm'
                   : 'text-hubble-textPrimary dark:text-cosmic-accent'
               }`}
             >
-              Hubbed ({hubbedCount})
+              Hubs ({hubbingCount})
             </button>
           </div>
 
           {activeModalUsers.length === 0 ? (
             <p className="py-6 text-center text-xs text-hubble-textMuted dark:text-cosmic-muted">
-              No users to display yet.
+              {listModalTab === 'hubs' ? 'Not following anyone yet.' : 'No Hubbers yet.'}
             </p>
           ) : (
             <ul className="max-h-80 space-y-2.5 overflow-y-auto pr-1">

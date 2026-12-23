@@ -27,6 +27,7 @@ import {
 import { AdaptiveModal, Button, Switch } from '@/components/ui';
 import { CameraCaptureModal } from '@/features/chats/CameraCaptureModal';
 import { MusicBadge, stopActiveAudio } from '@/features/music';
+import { goBack } from '@/utils/navigation';
 import { FILTER_PRESETS, FiltersEditorOverlay } from './FiltersEditorOverlay';
 import { CROP_RATIOS, CropEditorOverlay } from './CropEditorOverlay';
 import { RotateEditorOverlay } from './RotateEditorOverlay';
@@ -670,12 +671,12 @@ export default function ShareHubbsPage() {
             type="button"
             onClick={() => {
               stopActiveAudio();
-              navigate('/');
+              goBack(navigate, '/');
             }}
             className="focus-ring inline-flex shrink-0 items-center gap-2 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#6333EA] px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:brightness-105 active:scale-[0.98] sm:text-sm"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Back to Home
+            Back
           </button>
 
           <div className="min-w-0">

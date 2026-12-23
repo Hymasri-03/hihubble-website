@@ -5,6 +5,7 @@ import {
   Ban,
   Bookmark,
   EyeOff,
+  Flag,
   Link2,
   MessageCircleOff,
   MessageSquare,
@@ -14,6 +15,18 @@ import {
 import { postService } from '@/services';
 import { useAppStore, useToastStore } from '@/store';
 import { isAuthoredByUser, resolveLiveAuthor } from '@/utils/authorProfile';
+
+const REPORT_REASONS = [
+  'Spam',
+  'Harassment or bullying',
+  'Hate speech',
+  'False information',
+  'Inappropriate content',
+  'Violence',
+  'Other',
+];
+
+const EMPTY_ARRAY = Object.freeze([]);
 
 export function PostOptionsMenuModal({ post, onClose }) {
   const navigate = useNavigate();
@@ -29,12 +42,21 @@ export function PostOptionsMenuModal({ post, onClose }) {
   const deletePost = useAppStore((s) => s.deletePost);
   const addBlockedUser = useAppStore((s) => s.addBlockedUser);
   const ensureDirectChat = useAppStore((s) => s.ensureDirectChat);
+  const reportPost = useAppStore((s) => s.reportPost);
+  const rawPostReports = useAppStore((s) => s.postReports);
+  const postReports = rawPostReports || EMPTY_ARRAY;
 
-  const [confirmAction, setConfirmAction] = useState(null); // 'block' | 'delete' | null
+  const [confirmAction, setConfirmAction] = useState(null); // 'block' | 'delete' | 'report' | null
+  const [reportReason, setReportReason] = useState('');
+  const [reportDescription, setReportDescription] = useState('');
+  const [reportError, setReportError] = useState('');
 
   useEffect(() => {
     if (!post) {
       setConfirmAction(null);
+      setReportReason('');
+      setReportDescription('');
+      setReportError('');
       return;
     }
     const handleKeyDown = (e) => {
@@ -59,6 +81,12 @@ export function PostOptionsMenuModal({ post, onClose }) {
 
   const authorName = liveAuthor.name;
   const authorHandle = liveAuthor.handle;
+  const reporterId = session?.userId || currentUser?.id || '';
+  const postOwnerId = liveAuthor.id || post.authorId || authorHandle || authorName;
+  const alreadyReported = Boolean(
+    reporterId &&
+      postReports.some((r) => r.reporterId === reporterId && r.postId === post.id)
+  );
   const isHubbed = Boolean(followedAuthors[authorName]);
   const isSaved = Boolean(savedPostIds[post.id]);
   const commentsDisabled = post.allowComments === false;
@@ -145,6 +173,51 @@ export function PostOptionsMenuModal({ post, onClose }) {
     onClose();
   };
 
+  const handleOpenReport = () => {
+    if (guardGuest()) return;
+    setReportReason('');
+    setReportDescription('');
+    setReportError('');
+    setConfirmAction('report');
+  };
+
+  const handleSubmitReport = (e) => {
+    e.preventDefault();
+    if (guardGuest()) return;
+    if (alreadyReported) {
+      setReportError('You have already reported this post.');
+      return;
+    }
+    if (!reportReason) {
+      setReportError('Please select a reason for reporting this post.');
+      return;
+    }
+
+    const result = reportPost({
+      reporterId,
+      postId: post.id,
+      postOwnerId,
+      reason: reportReason,
+      description: reportDescription,
+    });
+
+    if (result?.duplicate) {
+      setReportError('You have already reported this post.');
+      return;
+    }
+    if (!result?.ok) {
+      setReportError(result?.error || 'Could not submit report. Please try again.');
+      return;
+    }
+
+    setConfirmAction(null);
+    setReportReason('');
+    setReportDescription('');
+    setReportError('');
+    showToast('Report submitted for review', 'info');
+    onClose();
+  };
+
   const menuItems = isOwnPost
     ? [
         {
@@ -215,6 +288,13 @@ export function PostOptionsMenuModal({ post, onClose }) {
           onClick: handleHide,
         },
         {
+          id: 'report',
+          label: alreadyReported ? 'Reported' : 'Report',
+          icon: Flag,
+          danger: true,
+          onClick: handleOpenReport,
+        },
+        {
           id: 'block',
           label: `Block ${authorName}`,
           icon: Ban,
@@ -265,6 +345,126 @@ export function PostOptionsMenuModal({ post, onClose }) {
               </button>
             </div>
           </div>
+        ) : confirmAction === 'report' ? (
+          <form
+            onSubmit={handleSubmitReport}
+            className="space-y-3 rounded-2xl bg-white p-4 dark:bg-cosmic-elevated"
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400">
+                <Flag className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-display text-base font-bold text-[#1E1B4B] dark:text-white">
+                  Report Post
+                </h3>
+                <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                  Why are you reporting {authorName}&apos;s post?
+                </p>
+              </div>
+            </div>
+
+            {alreadyReported ? (
+              <div className="space-y-3 pt-1">
+                <p className="rounded-xl border border-hubble-purpleBorder bg-hubble-purpleBg/60 px-3 py-2.5 text-xs font-medium text-hubble-textPrimary dark:border-cosmic-border dark:bg-cosmic-surface dark:text-cosmic-muted">
+                  You have already reported this post. It is queued for admin review.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmAction(null);
+                    onClose();
+                  }}
+                  className="focus-ring w-full rounded-xl border border-hubble-purpleBorder bg-hubble-purpleBg py-2.5 text-xs font-bold text-hubble-textPrimary hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:bg-cosmic-surface dark:text-cosmic-accent"
+                >
+                  Close
+                </button>
+              </div>
+            ) : (
+              <>
+                <div
+                  role="radiogroup"
+                  aria-label="Report reason"
+                  className="max-h-52 space-y-1.5 overflow-y-auto pr-0.5"
+                >
+                  {REPORT_REASONS.map((reason) => {
+                    const selected = reportReason === reason;
+                    return (
+                      <button
+                        key={reason}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          setReportReason(reason);
+                          if (reportError) setReportError('');
+                        }}
+                        className={`focus-ring flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                          selected
+                            ? 'border-hubble-primary bg-hubble-purpleBg text-hubble-primary dark:border-cosmic-accent dark:bg-cosmic-surface dark:text-cosmic-accent'
+                            : 'border-hubble-purpleBorder/70 bg-white text-[#1E1B4B] hover:bg-hubble-purpleBg/50 dark:border-cosmic-border dark:bg-cosmic-surface/60 dark:text-white'
+                        }`}
+                      >
+                        <span>{reason}</span>
+                        <span
+                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                            selected
+                              ? 'border-hubble-primary bg-hubble-primary dark:border-cosmic-accent dark:bg-cosmic-accent'
+                              : 'border-hubble-purpleBorder dark:border-cosmic-border'
+                          }`}
+                        >
+                          {selected && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="post-report-description"
+                    className="block text-[11px] font-semibold text-hubble-textMuted dark:text-cosmic-muted"
+                  >
+                    Additional details (optional)
+                  </label>
+                  <textarea
+                    id="post-report-description"
+                    rows={2}
+                    maxLength={500}
+                    value={reportDescription}
+                    onChange={(e) => setReportDescription(e.target.value)}
+                    placeholder="Provide any extra context..."
+                    className="w-full resize-none rounded-xl border border-hubble-purpleBorder bg-hubble-inputBg px-3 py-2 text-xs text-hubble-textPrimary placeholder:text-hubble-textMuted focus:border-hubble-primary focus:outline-none focus:ring-2 focus:ring-hubble-primary/20 dark:border-cosmic-border dark:bg-cosmic-surface dark:text-white dark:placeholder:text-cosmic-muted"
+                  />
+                </div>
+
+                {reportError && (
+                  <p role="alert" className="text-xs font-semibold text-rose-600 dark:text-rose-400">
+                    {reportError}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmAction(null);
+                      setReportError('');
+                    }}
+                    className="focus-ring rounded-xl border border-hubble-purpleBorder bg-hubble-purpleBg py-2.5 text-xs font-bold text-hubble-textPrimary hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:bg-cosmic-surface dark:text-cosmic-accent"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="focus-ring rounded-xl bg-rose-600 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-rose-700"
+                  >
+                    Submit Report
+                  </button>
+                </div>
+              </>
+            )}
+          </form>
         ) : confirmAction === 'delete' ? (
           <div className="space-y-3 rounded-2xl bg-white p-4 text-center dark:bg-cosmic-elevated">
             <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400">

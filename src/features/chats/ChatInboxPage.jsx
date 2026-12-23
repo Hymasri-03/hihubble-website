@@ -2,12 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Bookmark,
   Camera,
   Check,
+  Heart,
   Image as ImageIcon,
   MapPin,
   MessageCircle,
   Mic,
+  MoreVertical,
+  Play,
   Plus,
   Search,
   Send,
@@ -18,7 +22,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { chatService } from '@/services';
+import { chatService, postService } from '@/services';
 import { useAppStore, useToastStore } from '@/store';
 import {
   AdaptiveModal,
@@ -29,8 +33,11 @@ import {
   EmptyState,
   Input,
 } from '@/components/ui';
-import { createLocalMediaUrl } from '@/utils/format';
+import { createLocalMediaUrl, formatCompactCount, getExactCommentCount } from '@/utils/format';
 import { getUserProfilePath } from '@/utils/profileNav';
+import { resolveLiveAuthor } from '@/utils/authorProfile';
+import { PostOptionsMenuModal } from '@/features/posts/PostOptionsMenuModal';
+import { goBack, readSessionState, writeSessionState } from '@/utils/navigation';
 import { CameraCaptureModal } from './CameraCaptureModal';
 import {
   AnimatedMascotEmote,
@@ -77,13 +84,27 @@ export default function ChatInboxPage() {
   const session = useAppStore((s) => s.session);
   const rawUserDirectory = useAppStore((s) => s.userDirectory);
   const userDirectory = rawUserDirectory || EMPTY_OBJECT;
+  const rawStorePosts = useAppStore((s) => s.posts);
+  const storePosts = rawStorePosts || EMPTY_ARRAY;
+  const rawLikedPosts = useAppStore((s) => s.likedPosts);
+  const likedPosts = rawLikedPosts || EMPTY_OBJECT;
+  const rawBuzzedPosts = useAppStore((s) => s.buzzedPosts);
+  const buzzedPosts = rawBuzzedPosts || EMPTY_OBJECT;
+  const rawSavedPostIds = useAppStore((s) => s.savedPostIds);
+  const savedPostIds = rawSavedPostIds || EMPTY_OBJECT;
+
+  const [viewedSharedPost, setViewedSharedPost] = useState(null);
+  const [sharedMenuPost, setSharedMenuPost] = useState(null);
 
   const initialChatId = searchParams.get('chatId');
   const [activeChatId, setActiveChatId] = useState(initialChatId || null);
 
   useEffect(() => {
     const paramChatId = searchParams.get('chatId');
-    if (!paramChatId) return;
+    if (!paramChatId) {
+      setActiveChatId(null);
+      return;
+    }
     const target = chats.find((c) => c.id === paramChatId);
     if (target) {
       setActiveChatId(target.id);
@@ -92,8 +113,20 @@ export default function ChatInboxPage() {
       }
     }
   }, [searchParams, chats]);
-  const [filterTab, setFilterTab] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [filterTab, setFilterTab] = useState(() =>
+    readSessionState('hihubble_chats_filter_tab', 'all')
+  );
+  const [searchQuery, setSearchQuery] = useState(() =>
+    readSessionState('hihubble_chats_search_query', '')
+  );
+
+  useEffect(() => {
+    writeSessionState('hihubble_chats_filter_tab', filterTab);
+  }, [filterTab]);
+
+  useEffect(() => {
+    writeSessionState('hihubble_chats_search_query', searchQuery);
+  }, [searchQuery]);
   const [chatDraft, setChatDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [attachMenuOpen, setAttachMenuOpen] = useState(false);
@@ -131,7 +164,7 @@ export default function ChatInboxPage() {
 
   const filteredChats = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return chats.filter((chat) => {
+    const matched = chats.filter((chat) => {
       if (filterTab === 'direct' && chat.isGroup) return false;
       if (filterTab === 'groups' && !chat.isGroup) return false;
       if (!q) return true;
@@ -142,6 +175,15 @@ export default function ChatInboxPage() {
       );
       return inName || inPreview || inMembers;
     });
+
+    return matched
+      .map((chat, index) => ({
+        chat,
+        index,
+        ts: typeof chat.lastActivityAt === 'number' ? chat.lastActivityAt : 0,
+      }))
+      .sort((a, b) => (b.ts !== a.ts ? b.ts - a.ts : a.index - b.index))
+      .map((entry) => entry.chat);
   }, [chats, filterTab, searchQuery]);
 
   const availableDirectoryUsers = useMemo(
@@ -170,6 +212,9 @@ export default function ChatInboxPage() {
 
   const handleOpenChat = async (chat) => {
     setActiveChatId(chat.id);
+    if (searchParams.get('chatId') !== chat.id) {
+      setSearchParams({ chatId: chat.id });
+    }
     setAttachMenuOpen(false);
     setActiveSubPicker(null);
     setIsRecordingVoice(false);
@@ -430,13 +475,8 @@ export default function ChatInboxPage() {
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
-              onClick={() => {
-                setActiveChatId(null);
-                if (searchParams.get('chatId')) {
-                  setSearchParams({}, { replace: true });
-                }
-              }}
-              aria-label="Back to Chat Inbox"
+              onClick={() => goBack(navigate, '/chats')}
+              aria-label="Back"
               className="focus-ring flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-hubble-purpleBorder bg-hubble-purpleBg text-hubble-primary transition-colors hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:bg-cosmic-elevated dark:text-cosmic-accent"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -553,54 +593,148 @@ export default function ChatInboxPage() {
                         {m.senderName}
                       </p>
                     )}
-                    {m.mediaUri &&
-                      (m.isVideo ? (
-                        <video
-                          src={m.mediaUri}
-                          controls
-                          playsInline
-                          className="mb-1.5 max-h-56 w-full rounded-xl object-cover"
-                        />
-                      ) : (
-                        <img
-                          src={m.mediaUri}
-                          alt={m.text || 'Shared photo'}
-                          className="mb-1.5 max-h-56 w-full rounded-xl object-cover"
-                        />
-                      ))}
-                    {m.sticker ? (
-                      m.sticker.type === 'animated-emote' ? (
-                        <div className="flex flex-col items-center py-0.5">
-                          <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-2xl bg-[#F3EEFF] p-1.5">
-                            <AnimatedMascotEmote sticker={m.sticker} className="h-full w-full" />
+                    {m.sharedPost ? (
+                      (() => {
+                        const liveOriginal =
+                          storePosts.find((p) => p.id === m.sharedPost.id) || m.sharedPost;
+                        const spAuthor = resolveLiveAuthor(
+                          liveOriginal,
+                          currentUser,
+                          userDirectory
+                        );
+                        const hasVideo = Boolean(
+                          liveOriginal.isVideo && (liveOriginal.videoUrl || liveOriginal.mediaUri)
+                        );
+                        const previewImage = !hasVideo ? liveOriginal.mediaUri : '';
+                        return (
+                          <div className="space-y-2">
+                            <button
+                              type="button"
+                              onClick={() => setViewedSharedPost(m.sharedPost)}
+                              className={`focus-ring block w-full overflow-hidden rounded-xl border text-left transition-transform hover:scale-[1.01] ${
+                                isMe
+                                  ? 'border-white/25 bg-white/15 text-white'
+                                  : 'border-hubble-purpleBorder/80 bg-white text-hubble-textPrimary dark:border-cosmic-border dark:bg-cosmic-surface dark:text-white'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 px-2.5 py-2">
+                                <Avatar
+                                  src={spAuthor.avatar}
+                                  name={spAuthor.name}
+                                  size="xs"
+                                  shape="rounded-square"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-bold leading-tight">
+                                    {spAuthor.name}
+                                  </p>
+                                  <p className="truncate text-[10px] opacity-75">
+                                    {spAuthor.handle}
+                                  </p>
+                                </div>
+                                {liveOriginal.isTrendingBuzz && (
+                                  <Badge variant="pink">Buzz</Badge>
+                                )}
+                              </div>
+
+                              {hasVideo ? (
+                                <div className="relative bg-black">
+                                  <video
+                                    src={liveOriginal.videoUrl || liveOriginal.mediaUri}
+                                    poster={
+                                      liveOriginal.mediaUri && liveOriginal.videoUrl
+                                        ? liveOriginal.mediaUri
+                                        : undefined
+                                    }
+                                    muted
+                                    playsInline
+                                    preload="metadata"
+                                    className="max-h-48 w-full object-cover"
+                                  />
+                                  <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-white">
+                                    <Play className="h-2.5 w-2.5" fill="currentColor" />
+                                    Video
+                                  </span>
+                                </div>
+                              ) : previewImage ? (
+                                <img
+                                  src={previewImage}
+                                  alt={liveOriginal.caption || `Post by ${spAuthor.name}`}
+                                  loading="lazy"
+                                  className="max-h-48 w-full object-cover"
+                                />
+                              ) : null}
+
+                              <div className="space-y-1 px-2.5 py-2">
+                                {liveOriginal.caption && (
+                                  <p className="line-clamp-3 text-xs leading-relaxed opacity-95">
+                                    {liveOriginal.caption}
+                                  </p>
+                                )}
+                                <p className="text-[10px] font-semibold opacity-75">
+                                  Tap to view post
+                                </p>
+                              </div>
+                            </button>
+
+                            {m.text && (
+                              <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                            )}
                           </div>
-                        </div>
-                      ) : m.sticker.type === 'mascot' ? (
-                        <div className="flex flex-col items-center py-0.5">
-                          <div className="flex h-24 w-24 items-center justify-center rounded-2xl bg-[#F3EEFF] p-1.5">
-                            <MascotStickerSprite sticker={m.sticker} className="h-full w-full" />
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col items-center py-1">
-                          <span className="text-4xl leading-none">{m.sticker.emoji}</span>
-                          <span className="mt-1 text-[11px] font-semibold opacity-85">
-                            {m.sticker.label}
-                          </span>
-                        </div>
-                      )
-                    ) : m.location ? (
-                      <div className="flex items-center gap-1.5 font-medium">
-                        <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>{m.location}</span>
-                      </div>
-                    ) : m.isBuzz ? (
-                      <div className="flex items-center gap-1.5 font-bold">
-                        <Zap className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>{m.text}</span>
-                      </div>
+                        );
+                      })()
                     ) : (
-                      <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                      <>
+                        {m.mediaUri &&
+                          (m.isVideo ? (
+                            <video
+                              src={m.mediaUri}
+                              controls
+                              playsInline
+                              className="mb-1.5 max-h-56 w-full rounded-xl object-cover"
+                            />
+                          ) : (
+                            <img
+                              src={m.mediaUri}
+                              alt={m.text || 'Shared photo'}
+                              className="mb-1.5 max-h-56 w-full rounded-xl object-cover"
+                            />
+                          ))}
+                        {m.sticker ? (
+                          m.sticker.type === 'animated-emote' ? (
+                            <div className="flex flex-col items-center py-0.5">
+                              <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-2xl bg-[#F3EEFF] p-1.5">
+                                <AnimatedMascotEmote sticker={m.sticker} className="h-full w-full" />
+                              </div>
+                            </div>
+                          ) : m.sticker.type === 'mascot' ? (
+                            <div className="flex flex-col items-center py-0.5">
+                              <div className="flex h-24 w-24 items-center justify-center rounded-2xl bg-[#F3EEFF] p-1.5">
+                                <MascotStickerSprite sticker={m.sticker} className="h-full w-full" />
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex flex-col items-center py-1">
+                              <span className="text-4xl leading-none">{m.sticker.emoji}</span>
+                              <span className="mt-1 text-[11px] font-semibold opacity-85">
+                                {m.sticker.label}
+                              </span>
+                            </div>
+                          )
+                        ) : m.location ? (
+                          <div className="flex items-center gap-1.5 font-medium">
+                            <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>{m.location}</span>
+                          </div>
+                        ) : m.isBuzz ? (
+                          <div className="flex items-center gap-1.5 font-bold">
+                            <Zap className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>{m.text}</span>
+                          </div>
+                        ) : (
+                          <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                        )}
+                      </>
                     )}
                     <p className="mt-1 text-right text-[10px] opacity-70">{m.time}</p>
                   </div>
@@ -668,7 +802,7 @@ export default function ChatInboxPage() {
             <div
               role="region"
               aria-label="Attachment options"
-              className="grid grid-cols-5 gap-2 border-b border-hubble-purpleBorder/60 px-3 py-3.5 dark:border-cosmic-border"
+              className="grid grid-cols-4 gap-2 border-b border-hubble-purpleBorder/60 px-3 py-3.5 dark:border-cosmic-border"
             >
               <button
                 type="button"
@@ -696,19 +830,6 @@ export default function ChatInboxPage() {
                 </span>
                 <span className="text-[11px] font-semibold text-hubble-textPrimary dark:text-white">
                   Camera
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSendBuzz}
-                className="focus-ring flex flex-col items-center gap-1.5 rounded-xl py-1 transition-transform hover:scale-105"
-              >
-                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#F59E0B] text-white shadow-sm">
-                  <Zap className="h-5 w-5" />
-                </span>
-                <span className="text-[11px] font-semibold text-hubble-textPrimary dark:text-white">
-                  Buzz
                 </span>
               </button>
 
@@ -844,6 +965,168 @@ export default function ChatInboxPage() {
             </button>
           </form>
         </div>
+
+        {/* Original Shared Post Detail Modal */}
+        <AdaptiveModal
+          open={Boolean(viewedSharedPost)}
+          onClose={() => setViewedSharedPost(null)}
+          title="Shared Post"
+          maxWidthClass="md:max-w-lg"
+        >
+          {viewedSharedPost && (() => {
+            const livePost =
+              storePosts.find((p) => p.id === viewedSharedPost.id) || viewedSharedPost;
+            const liveExistsInFeed = storePosts.some((p) => p.id === viewedSharedPost.id);
+            const author = resolveLiveAuthor(livePost, currentUser, userDirectory);
+            const isLiked = Boolean(likedPosts[livePost.id]);
+            const isBuzzed = Boolean(buzzedPosts[livePost.id]);
+            const isSaved = Boolean(savedPostIds[livePost.id]);
+            return (
+              <div className="space-y-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewedSharedPost(null);
+                      navigate(
+                        getUserProfilePath(
+                          {
+                            id: author.id || livePost.authorId,
+                            name: author.name,
+                            handle: author.handle,
+                            isUserCreated: livePost.isUserCreated,
+                          },
+                          userDirectory,
+                          currentUser
+                        )
+                      );
+                    }}
+                    className="focus-ring group flex min-w-0 items-center gap-2.5 rounded-xl text-left"
+                  >
+                    <Avatar
+                      src={author.avatar}
+                      name={author.name}
+                      size="md"
+                      shape="rounded-square"
+                      ring
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary group-hover:underline dark:text-white dark:group-hover:text-cosmic-accent">
+                          {author.name}
+                        </p>
+                        {livePost.isTrendingBuzz && <Badge variant="pink">Trending Buzz</Badge>}
+                      </div>
+                      <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                        {author.handle}
+                        {livePost.timeAgo ? ` · ${livePost.timeAgo}` : ''}
+                      </p>
+                    </div>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {liveExistsInFeed && (
+                      <Button
+                        size="sm"
+                        variant={isSaved ? 'secondary' : 'primary'}
+                        onClick={() => {
+                          if (guardGuestWrite()) return;
+                          postService.toggleSave(livePost.id);
+                        }}
+                      >
+                        <Bookmark
+                          className="mr-1 h-3.5 w-3.5"
+                          fill={isSaved ? 'currentColor' : 'none'}
+                        />
+                        {isSaved ? 'Saved' : 'Save'}
+                      </Button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSharedMenuPost(livePost)}
+                      aria-label="Post options"
+                      className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
+                    >
+                      <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                {livePost.caption && (
+                  <p className="text-sm leading-relaxed text-hubble-textPrimary dark:text-white">
+                    {livePost.caption}
+                  </p>
+                )}
+
+                {Array.isArray(livePost.tags) && livePost.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {livePost.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="text-xs font-semibold text-hubble-primary dark:text-cosmic-accent"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {livePost.isVideo && (livePost.videoUrl || livePost.mediaUri) ? (
+                  <video
+                    src={livePost.videoUrl || livePost.mediaUri}
+                    poster={
+                      livePost.mediaUri && livePost.videoUrl ? livePost.mediaUri : undefined
+                    }
+                    controls
+                    playsInline
+                    className="max-h-96 w-full rounded-2xl bg-black object-contain"
+                  />
+                ) : livePost.mediaUri ? (
+                  <img
+                    src={livePost.mediaUri}
+                    alt={livePost.caption || `Post by ${author.name}`}
+                    className="max-h-96 w-full rounded-2xl object-cover"
+                  />
+                ) : null}
+
+                {liveExistsInFeed && (
+                  <div className="flex items-center gap-4 border-t border-hubble-purpleBorder/60 pt-3 text-xs font-semibold text-hubble-textMuted dark:border-cosmic-border dark:text-cosmic-muted">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (guardGuestWrite()) return;
+                        postService.toggleLike(livePost.id);
+                      }}
+                      className={`focus-ring inline-flex items-center gap-1.5 rounded-lg px-2 py-1 transition-colors ${
+                        isLiked ? 'text-hubble-accentPink' : 'hover:text-hubble-accentPink'
+                      }`}
+                    >
+                      <Heart className="h-4 w-4" fill={isLiked ? 'currentColor' : 'none'} />
+                      {formatCompactCount(livePost.likesCount || 0)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (guardGuestWrite()) return;
+                        postService.toggleBuzz(livePost.id);
+                      }}
+                      className={`focus-ring inline-flex items-center gap-1.5 rounded-lg px-2 py-1 transition-colors ${
+                        isBuzzed ? 'text-amber-500' : 'hover:text-amber-500'
+                      }`}
+                    >
+                      <Zap className="h-4 w-4" fill={isBuzzed ? 'currentColor' : 'none'} />
+                      {formatCompactCount(livePost.buzzesCount || 0)}
+                    </button>
+                    <span className="inline-flex items-center gap-1.5 px-2 py-1">
+                      <MessageCircle className="h-4 w-4 text-hubble-primary dark:text-cosmic-accent" />
+                      {getExactCommentCount(livePost)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </AdaptiveModal>
+        <PostOptionsMenuModal post={sharedMenuPost} onClose={() => setSharedMenuPost(null)} />
       </section>
     );
   }
