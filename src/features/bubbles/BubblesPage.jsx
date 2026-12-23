@@ -5,6 +5,7 @@ import {
   ArrowBigUp,
   ArrowLeft,
   Bell,
+  Check,
   ChevronRight,
   Compass,
   Flame,
@@ -26,11 +27,124 @@ import { useAppStore, useToastStore } from '@/store';
 import { formatCompactCount } from '@/utils/format';
 import { getUserProfilePath } from '@/utils/profileNav';
 import { resolveLiveAuthor } from '@/utils/authorProfile';
+import { goBack } from '@/utils/navigation';
+import { BubblesGroupChatView } from './BubblesGroupChatView';
+
+function getBubbleMembersList(
+  community,
+  { bubbleMembers, joinedBubbles, bubblePosts, currentUser, userDirectory }
+) {
+  if (!community) return [];
+
+  const communityPosts = (bubblePosts || []).filter((p) => p.communityId === community.id);
+  const byKey = new Map();
+
+  const normalizeKey = (entry) => {
+    const handle = (entry?.handle || entry?.authorHandle || '')
+      .replace(/^@/, '')
+      .trim()
+      .toLowerCase();
+    const name = (entry?.name || entry?.authorName || '').trim().toLowerCase();
+    return handle || name;
+  };
+
+  const upsertMember = (raw, { isCreator = false } = {}) => {
+    const live = resolveLiveAuthor(raw, currentUser, userDirectory);
+    const key = normalizeKey(live);
+    if (!key) return;
+
+    const existing = byKey.get(key);
+    const isCurrent = Boolean(
+      currentUser?.name && live.name.toLowerCase() === currentUser.name.toLowerCase()
+    );
+    const matchesCreator = Boolean(
+      isCreator ||
+        (community.creatorId &&
+          live.id &&
+          community.creatorId.toLowerCase() === live.id.toLowerCase()) ||
+        (community.creatorName &&
+          live.name.toLowerCase() === community.creatorName.toLowerCase())
+    );
+
+    byKey.set(key, {
+      id: live.id || existing?.id || `usr_${key.replace(/[^a-z0-9]+/g, '_')}`,
+      name: live.name || existing?.name || 'Member',
+      handle: live.handle || existing?.handle || `@${key}`,
+      avatar: live.avatar || existing?.avatar || '',
+      isCreator: Boolean(existing?.isCreator || matchesCreator),
+      isCurrentUser: Boolean(existing?.isCurrentUser || isCurrent),
+      postsCount: existing?.postsCount || 0,
+      commentsCount: existing?.commentsCount || 0,
+    });
+  };
+
+  // 1. Explicit stored membership records
+  const explicitList = Array.isArray(bubbleMembers?.[community.id])
+    ? bubbleMembers[community.id]
+    : [];
+  explicitList.forEach((m) => upsertMember(m, { isCreator: m?.role === 'creator' }));
+
+  // 2. Bubble creator
+  if (community.creatorName || community.creatorId) {
+    upsertMember(
+      { id: community.creatorId, name: community.creatorName },
+      { isCreator: true }
+    );
+  }
+
+  // 3. Active contributors (posters and commenters) in this Bubble
+  communityPosts.forEach((p) => {
+    upsertMember({
+      authorId: p.authorId,
+      authorName: p.authorName,
+      authorHandle: p.authorHandle,
+      authorAvatar: p.authorAvatar,
+    });
+    const postAuthorKey = normalizeKey(resolveLiveAuthor(p, currentUser, userDirectory));
+    if (postAuthorKey && byKey.has(postAuthorKey)) {
+      byKey.get(postAuthorKey).postsCount += 1;
+    }
+
+    (p.comments || []).forEach((c) => {
+      upsertMember({
+        authorId: c.authorId,
+        authorName: c.authorName,
+        authorHandle: c.authorHandle,
+        authorAvatar: c.authorAvatar,
+      });
+      const cKey = normalizeKey(resolveLiveAuthor(c, currentUser, userDirectory));
+      if (cKey && byKey.has(cKey)) {
+        byKey.get(cKey).commentsCount += 1;
+      }
+    });
+  });
+
+  // 4. Synchronize logged-in user based on current joinedBubbles state
+  if (currentUser?.name) {
+    const cuKey = normalizeKey({ name: currentUser.name, handle: currentUser.handle });
+    if (joinedBubbles?.[community.name]) {
+      upsertMember({
+        authorId: currentUser.id,
+        authorName: currentUser.name,
+        authorHandle: currentUser.handle,
+        authorAvatar: currentUser.avatarUrl,
+        isCurrentUser: true,
+      });
+    } else if (cuKey && byKey.has(cuKey) && !byKey.get(cuKey).isCreator) {
+      byKey.delete(cuKey);
+    }
+  }
+
+  return Array.from(byKey.values()).sort((a, b) => {
+    if (a.isCreator !== b.isCreator) return a.isCreator ? -1 : 1;
+    if (a.isCurrentUser !== b.isCurrentUser) return a.isCurrentUser ? -1 : 1;
+    return b.postsCount + b.commentsCount - (a.postsCount + a.commentsCount);
+  });
+}
 
 const TABS = [
   { id: 'your-bubbles', label: 'Your Bubbles' },
   { id: 'discover', label: 'Discover' },
-  { id: 'group-chats', label: 'Group chats' },
 ];
 
 const COLOR_OPTIONS = ['#6535EA', '#0EA5E9', '#10B981', '#EC4899', '#F59E0B', '#6366F1'];
@@ -53,6 +167,8 @@ function BubbleIcon({ iconName, className = 'h-4 w-4' }) {
 function BubblePostCard({
   post,
   bubble,
+  currentUser,
+  userDirectory,
   userVote,
   userDebateVote,
   onVotePost,
@@ -61,6 +177,7 @@ function BubblePostCard({
   onOpenPost,
   onOpenAuthor,
 }) {
+  const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
   const totalDebateVotes = (post.forVotes || 0) + (post.againstVotes || 0);
   const forPct = totalDebateVotes > 0 ? Math.round(((post.forVotes || 0) / totalDebateVotes) * 100) : 50;
   const againstPct = totalDebateVotes > 0 ? 100 - forPct : 50;
@@ -68,8 +185,8 @@ function BubblePostCard({
   const commentsCount = Array.isArray(post.comments) ? post.comments.length : 0;
 
   return (
-    <article className="hubble-card p-4 sm:p-5 space-y-3.5 transition-shadow hover:shadow-md">
-      {/* Meta Row: Community, Author, Timestamp, Category Badge */}
+    <article className="hubble-card rounded-3xl border border-hubble-purpleBorder/80 bg-white p-4 sm:p-5 space-y-3.5 shadow-[0_2px_10px_rgba(124,58,237,0.05)] transition-shadow hover:shadow-md dark:border-cosmic-border dark:bg-cosmic-surface">
+      {/* Meta Row: Community, Author Avatar & Name, Timestamp, Category Badge */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
           <button
@@ -88,10 +205,22 @@ function BubblePostCard({
           <span className="text-hubble-textMuted dark:text-cosmic-muted">•</span>
           <button
             type="button"
-            onClick={() => onOpenAuthor?.({ name: post.authorName, handle: post.authorHandle })}
-            className="focus-ring truncate rounded font-semibold text-hubble-textPrimary hover:text-hubble-primary hover:underline dark:text-white dark:hover:text-cosmic-accent"
+            onClick={() =>
+              onOpenAuthor?.({
+                id: liveAuthor.id || post.authorId,
+                name: liveAuthor.name,
+                handle: liveAuthor.handle,
+              })
+            }
+            className="focus-ring inline-flex min-w-0 items-center gap-1.5 rounded-full font-semibold text-hubble-textPrimary hover:text-hubble-primary hover:underline dark:text-white dark:hover:text-cosmic-accent"
           >
-            {post.authorName}
+            <Avatar
+              src={liveAuthor.avatar}
+              name={liveAuthor.name}
+              size="xs"
+              shape="rounded-square"
+            />
+            <span className="truncate">{liveAuthor.name}</span>
           </button>
           <span className="text-hubble-textMuted dark:text-cosmic-muted">· {post.timeAgo}</span>
         </div>
@@ -115,12 +244,20 @@ function BubblePostCard({
         }}
         className="focus-ring cursor-pointer space-y-1.5 rounded-xl text-left"
       >
-        <h3 className="font-display text-base font-bold leading-snug text-hubble-textPrimary transition hover:text-hubble-primary dark:text-white dark:hover:text-cosmic-accent">
+        <h3 className="font-display text-base font-bold leading-snug text-hubble-brandDeep transition hover:text-hubble-primary dark:text-white dark:hover:text-cosmic-accent sm:text-[17px]">
           {post.title}
         </h3>
         <p className="text-xs leading-relaxed text-hubble-textBody dark:text-cosmic-muted sm:text-sm">
           {post.description}
         </p>
+        {post.mediaUri && (
+          <img
+            src={post.mediaUri}
+            alt={post.title}
+            loading="lazy"
+            className="mt-2 max-h-72 w-full rounded-2xl object-cover"
+          />
+        )}
       </div>
 
       {/* Debate Voting Section (For / Against) */}
@@ -237,7 +374,7 @@ const EMPTY_OBJECT = Object.freeze({});
 
 export default function BubblesPage() {
   const navigate = useNavigate();
-  const { communityId, postId } = useParams();
+  const { communityId, postId, groupChatId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const showToast = useToastStore((s) => s.showToast);
 
@@ -247,18 +384,23 @@ export default function BubblesPage() {
   const rawBubbles = useAppStore((s) => s.bubbles);
   const rawJoinedBubbles = useAppStore((s) => s.joinedBubbles);
   const rawBubblePosts = useAppStore((s) => s.bubblePosts);
+  const rawBubbleMembers = useAppStore((s) => s.bubbleMembers);
+  const rawBubbleGroupChats = useAppStore((s) => s.bubbleGroupChats);
+  const rawBubbleVotes = useAppStore((s) => s.bubbleVotes);
   const rawBubblePostVotes = useAppStore((s) => s.bubblePostVotes);
   const rawBubbleDebateVotes = useAppStore((s) => s.bubbleDebateVotes);
-  const rawChats = useAppStore((s) => s.chats);
   const rawNotifications = useAppStore((s) => s.notifications);
   const userDirectory = rawUserDirectory || EMPTY_OBJECT;
   const bubbles = rawBubbles || EMPTY_ARRAY;
   const joinedBubbles = rawJoinedBubbles || EMPTY_OBJECT;
   const bubblePosts = rawBubblePosts || EMPTY_ARRAY;
+  const bubbleMembers = rawBubbleMembers || EMPTY_OBJECT;
+  const bubbleGroupChats = rawBubbleGroupChats || EMPTY_ARRAY;
+  const bubbleVotes = rawBubbleVotes || EMPTY_OBJECT;
   const bubblePostVotes = rawBubblePostVotes || EMPTY_OBJECT;
   const bubbleDebateVotes = rawBubbleDebateVotes || EMPTY_OBJECT;
-  const chats = rawChats || EMPTY_ARRAY;
   const notifications = rawNotifications || EMPTY_ARRAY;
+  const currentUserId = session?.userId || currentUser?.id || '';
 
   const initialTabParam = searchParams.get('tab');
   const validTab = TABS.some((t) => t.id === initialTabParam) ? initialTabParam : 'your-bubbles';
@@ -287,6 +429,25 @@ export default function BubblesPage() {
   const [newBubbleColor, setNewBubbleColor] = useState(COLOR_OPTIONS[0]);
   const [creating, setCreating] = useState(false);
   const [commentDraft, setCommentDraft] = useState('');
+  const [communityTab, setCommunityTab] = useState('discussions'); // 'discussions' | 'members'
+  const [newPostOpen, setNewPostOpen] = useState(false);
+  const [newPostTitle, setNewPostTitle] = useState('');
+  const [newPostDesc, setNewPostDesc] = useState('');
+  const [newPostCategory, setNewPostCategory] = useState('Discussion');
+  const [newPostIsDebate, setNewPostIsDebate] = useState(false);
+  const [creatingPost, setCreatingPost] = useState(false);
+
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupCommunityId, setNewGroupCommunityId] = useState('');
+  const [selectedGroupMembers, setSelectedGroupMembers] = useState({});
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [votersModal, setVotersModal] = useState(null); // { bubbleId, side: 'for' | 'against' } | null
+
+  useEffect(() => {
+    setCommunityTab('discussions');
+    setNewPostOpen(false);
+  }, [communityId]);
 
   const unreadAlerts = notifications.filter((n) => n?.isUnread).length;
 
@@ -298,6 +459,93 @@ export default function BubblesPage() {
     return map;
   }, [bubbles]);
 
+  const myCreatedBubbles = useMemo(() => {
+    if (!session || session.isGuest) return EMPTY_ARRAY;
+    const cuIdLower = (currentUserId || '').toLowerCase();
+    const cuNameLower = (currentUser?.name || '').toLowerCase();
+    return bubbles.filter((b) => {
+      if (cuIdLower && (b.creatorId || '').toLowerCase() === cuIdLower) return true;
+      if (cuNameLower && (b.creatorName || '').toLowerCase() === cuNameLower) return true;
+      return false;
+    });
+  }, [bubbles, currentUserId, currentUser?.name, session]);
+
+  const publicDiscoverBubbles = useMemo(() => {
+    const publicOnly = bubbles.filter((b) => !b.isPrivate);
+    const q = discoverQuery.trim().toLowerCase();
+    if (!q) return publicOnly;
+    return publicOnly.filter((b) => {
+      const matchesMeta =
+        b.name.toLowerCase().includes(q) || (b.description || '').toLowerCase().includes(q);
+      if (matchesMeta) return true;
+      return bubblePosts.some(
+        (p) =>
+          p.communityId === b.id &&
+          ((p.title || '').toLowerCase().includes(q) ||
+            (p.category || '').toLowerCase().includes(q) ||
+            (p.description || '').toLowerCase().includes(q))
+      );
+    });
+  }, [bubbles, bubblePosts, discoverQuery]);
+
+  const getBubbleVoteStats = (bubbleId) => {
+    const votesMap = bubbleVotes[bubbleId] || EMPTY_OBJECT;
+    const allEntries = Object.values(votesMap).filter(
+      (v) => v && (v.side === 'for' || v.side === 'against')
+    );
+    const resolveVoter = (entry) => {
+      const live = resolveLiveAuthor(
+        {
+          authorId: entry.userId,
+          authorName: entry.name,
+          authorHandle: entry.handle,
+          authorAvatar: entry.avatar,
+          isCurrentUser: Boolean(
+            currentUserId && entry.userId && entry.userId.toLowerCase() === currentUserId.toLowerCase()
+          ),
+        },
+        currentUser,
+        userDirectory
+      );
+      return {
+        userId: entry.userId || live.id,
+        name: live.name,
+        handle: live.handle,
+        avatar: live.avatar,
+        side: entry.side,
+        votedAt: entry.votedAt || 0,
+      };
+    };
+
+    const forVoters = allEntries
+      .filter((v) => v.side === 'for')
+      .map(resolveVoter)
+      .sort((a, b) => b.votedAt - a.votedAt);
+    const againstVoters = allEntries
+      .filter((v) => v.side === 'against')
+      .map(resolveVoter)
+      .sort((a, b) => b.votedAt - a.votedAt);
+
+    const totalVotes = forVoters.length + againstVoters.length;
+    const forPct = totalVotes > 0 ? Math.round((forVoters.length / totalVotes) * 100) : 0;
+    const againstPct = totalVotes > 0 ? 100 - forPct : 0;
+    const userVote = currentUserId && votesMap[currentUserId]?.side ? votesMap[currentUserId].side : null;
+
+    return {
+      forVoters,
+      againstVoters,
+      totalVotes,
+      forPct,
+      againstPct,
+      userVote,
+    };
+  };
+
+  const handleVoteBubble = (bubbleId, side) => {
+    if (guardGuestWrite()) return;
+    bubbleService.voteBubble(bubbleId, side);
+  };
+
   const joinedCommunities = useMemo(
     () => bubbles.filter((b) => Boolean(joinedBubbles[b.name])),
     [bubbles, joinedBubbles]
@@ -306,7 +554,14 @@ export default function BubblesPage() {
   const hotPosts = useMemo(() => {
     const joinedIds = new Set(joinedCommunities.map((b) => b.id));
     const filtered = bubblePosts.filter((p) => joinedIds.has(p.communityId));
-    return filtered.length > 0 ? filtered : bubblePosts;
+    const getEngagementScore = (post) => {
+      const upvotes = post.upvotes || 0;
+      const downvotes = post.downvotes || 0;
+      const comments = Array.isArray(post.comments) ? post.comments.length : 0;
+      const debateTotal = (post.forVotes || 0) + (post.againstVotes || 0);
+      return upvotes - downvotes + comments * 3 + debateTotal;
+    };
+    return [...filtered].sort((a, b) => getEngagementScore(b) - getEngagementScore(a));
   }, [bubblePosts, joinedCommunities]);
 
   const discoverList = useMemo(() => {
@@ -326,7 +581,63 @@ export default function BubblesPage() {
     });
   }, [bubbles, bubblePosts, discoverQuery]);
 
-  const groupChats = useMemo(() => chats.filter((c) => c?.isGroup), [chats]);
+  const groupChats = bubbleGroupChats;
+  const unreadGroupCount = useMemo(
+    () => groupChats.reduce((sum, g) => sum + (g.unreadCount || 0), 0),
+    [groupChats]
+  );
+
+  const directoryMembersForGroup = useMemo(
+    () =>
+      Object.values(userDirectory).filter(
+        (u) => u?.name && u.name.toLowerCase() !== (currentUser?.name || '').toLowerCase()
+      ),
+    [userDirectory, currentUser?.name]
+  );
+
+  const handleCreateBubbleGroupChat = async (e) => {
+    e.preventDefault();
+    if (guardGuestWrite()) return;
+    const cleanName = newGroupName.trim();
+    if (!cleanName) {
+      showToast('Enter a group chat name', 'error');
+      return;
+    }
+
+    const pickedMembers = directoryMembersForGroup.filter((u) =>
+      Boolean(selectedGroupMembers[u.id || u.name])
+    );
+    const linkedCommunity = bubblesById[newGroupCommunityId] || null;
+
+    setCreatingGroup(true);
+    try {
+      const result = await bubbleService.createGroupChat({
+        id: `bgrp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        name: cleanName,
+        communityId: linkedCommunity?.id || '',
+        communityName: linkedCommunity?.name || '',
+        members: pickedMembers.map((u) => ({
+          id: u.id,
+          name: u.name,
+          handle: u.handle,
+          avatar: u.avatar || '',
+        })),
+      });
+      if (!result?.ok) {
+        showToast(result?.error || 'Could not create group chat', 'error');
+        return;
+      }
+      setNewGroupName('');
+      setNewGroupCommunityId('');
+      setSelectedGroupMembers({});
+      setCreateGroupOpen(false);
+      navigate(`/bubbles/group/${encodeURIComponent(result.group.id)}`);
+    } catch {
+      showToast('Could not create group chat right now', 'error');
+    } finally {
+      setCreatingGroup(false);
+    }
+  };
 
   const guardGuestWrite = () => {
     if (!session || session.isGuest) {
@@ -417,6 +728,11 @@ export default function BubblesPage() {
     setCommentDraft('');
   };
 
+  // Dedicated Bubbles Group Chat Conversation View (/bubbles/group/:groupChatId)
+  if (groupChatId) {
+    return <BubblesGroupChatView groupChatId={groupChatId} />;
+  }
+
   // Dedicated Post Detail View (/bubbles/post/:postId)
   if (postId) {
     const activePost = bubblePosts.find((p) => p.id === postId);
@@ -439,7 +755,7 @@ export default function BubblesPage() {
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => navigate('/bubbles')}
+            onClick={() => goBack(navigate, '/bubbles')}
             className="focus-ring inline-flex items-center gap-2 rounded-full border border-hubble-purpleBorder bg-white px-3.5 py-2 text-xs font-bold text-hubble-textPrimary shadow-2xs hover:bg-hubble-purpleBg dark:border-cosmic-border dark:bg-cosmic-surface dark:text-cosmic-accent"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -457,6 +773,8 @@ export default function BubblesPage() {
         <BubblePostCard
           post={activePost}
           bubble={parentBubble}
+          currentUser={currentUser}
+          userDirectory={userDirectory}
           userVote={bubblePostVotes[activePost.id] || null}
           userDebateVote={bubbleDebateVotes[activePost.id] || null}
           onVotePost={handleVotePost}
@@ -549,20 +867,81 @@ export default function BubblesPage() {
     }
 
     const isJoined = Boolean(joinedBubbles[community.name]);
+    const isCreator = Boolean(
+      (community.creatorId &&
+        currentUser?.id &&
+        community.creatorId.toLowerCase() === currentUser.id.toLowerCase()) ||
+        (community.creatorName &&
+          currentUser?.name &&
+          community.creatorName.toLowerCase() === currentUser.name.toLowerCase())
+    );
+    const canViewPrivate = !community.isPrivate || isJoined || isCreator;
+
+    const communityMembers = getBubbleMembersList(community, {
+      bubbleMembers,
+      joinedBubbles,
+      bubblePosts,
+      currentUser,
+      userDirectory,
+    });
     const communityPosts = bubblePosts.filter((p) => p.communityId === community.id);
+
+    const handleCreateCommunityPost = async (e) => {
+      e.preventDefault();
+      if (guardGuestWrite()) return;
+      const cleanTitle = newPostTitle.trim();
+      const cleanDesc = newPostDesc.trim();
+      if (!cleanTitle) {
+        showToast('Please enter a discussion title', 'error');
+        return;
+      }
+
+      setCreatingPost(true);
+      try {
+        await bubbleService.createPost({
+          id: `bp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          communityId: community.id,
+          communityName: community.name,
+          authorId: currentUser?.id || '',
+          authorName: currentUser?.name || 'You',
+          authorHandle: currentUser?.handle || '@you',
+          authorAvatar: currentUser?.avatarUrl || '',
+          timeAgo: 'Just now',
+          title: cleanTitle,
+          description: cleanDesc || cleanTitle,
+          category: newPostIsDebate ? 'Debate' : newPostCategory.trim() || 'Discussion',
+          isDebate: newPostIsDebate,
+          upvotes: 0,
+          downvotes: 0,
+          forVotes: 0,
+          againstVotes: 0,
+          comments: [],
+        });
+        setNewPostTitle('');
+        setNewPostDesc('');
+        setNewPostCategory('Discussion');
+        setNewPostIsDebate(false);
+        setNewPostOpen(false);
+        setCommunityTab('discussions');
+      } catch {
+        showToast('Could not publish discussion', 'error');
+      } finally {
+        setCreatingPost(false);
+      }
+    };
 
     return (
       <div className="space-y-4">
         <button
           type="button"
-          onClick={() => navigate('/bubbles')}
+          onClick={() => goBack(navigate, '/bubbles')}
           className="focus-ring inline-flex items-center gap-2 rounded-full border border-hubble-purpleBorder bg-white px-3.5 py-2 text-xs font-bold text-hubble-textPrimary shadow-2xs hover:bg-hubble-purpleBg dark:border-cosmic-border dark:bg-cosmic-surface dark:text-cosmic-accent"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to Bubbles
         </button>
 
-        <section className="hubble-card p-5">
+        <section className="hubble-card p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <span
@@ -572,59 +951,287 @@ export default function BubblesPage() {
                 <BubbleIcon iconName={community.iconName} className="h-6 w-6" />
               </span>
               <div>
-                <h1 className="font-display text-xl font-bold text-hubble-textPrimary dark:text-white">
-                  {community.name}
-                </h1>
-                <p className="text-xs font-semibold text-hubble-textMuted dark:text-cosmic-muted">
-                  {community.members} members
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-display text-xl font-bold text-hubble-brandDeep dark:text-white">
+                    {community.name}
+                  </h1>
+                  {community.isPrivate && <Badge variant="purple">Private</Badge>}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCommunityTab('members')}
+                  className="focus-ring mt-0.5 inline-flex items-center gap-1 rounded text-xs font-semibold text-hubble-primary hover:underline dark:text-cosmic-accent"
+                >
+                  <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                  {communityMembers.length}{' '}
+                  {communityMembers.length === 1 ? 'member' : 'members'}
+                </button>
               </div>
             </div>
 
-            <Button
-              size="sm"
-              variant={isJoined ? 'secondary' : 'primary'}
-              onClick={() => handleToggleJoin(community.name)}
-            >
-              {isJoined ? 'Joined' : '+ Join Bubble'}
-            </Button>
+            <div className="flex items-center gap-2">
+              {canViewPrivate && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    if (guardGuestWrite()) return;
+                    setNewPostOpen(true);
+                  }}
+                >
+                  + New Post
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant={isJoined ? 'secondary' : 'primary'}
+                onClick={() => handleToggleJoin(community.name)}
+              >
+                {isJoined ? 'Joined' : '+ Join Bubble'}
+              </Button>
+            </div>
           </div>
-          <p className="mt-3 text-sm text-hubble-textBody dark:text-cosmic-muted">
+
+          <p className="text-sm text-hubble-textBody dark:text-cosmic-muted">
             {community.description}
           </p>
+
+          {/* Community Sub-Tabs: Discussions | Members */}
+          {canViewPrivate && (
+            <div
+              role="tablist"
+              aria-label="Bubble detail sections"
+              className="flex items-center rounded-full border border-hubble-purpleBorder bg-hubble-purpleBg/80 p-1 dark:border-cosmic-border dark:bg-cosmic-elevated/80"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={communityTab === 'discussions'}
+                onClick={() => setCommunityTab('discussions')}
+                className={`focus-ring flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-xs font-bold transition-all ${
+                  communityTab === 'discussions'
+                    ? 'bg-hubble-gradient text-white shadow-hubble-sm'
+                    : 'text-hubble-textPrimary hover:text-hubble-brandDeep dark:text-cosmic-accent'
+                }`}
+              >
+                <MessagesSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                Discussions ({communityPosts.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={communityTab === 'members'}
+                onClick={() => setCommunityTab('members')}
+                className={`focus-ring flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-xs font-bold transition-all ${
+                  communityTab === 'members'
+                    ? 'bg-hubble-gradient text-white shadow-hubble-sm'
+                    : 'text-hubble-textPrimary hover:text-hubble-brandDeep dark:text-cosmic-accent'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                Members ({communityMembers.length})
+              </button>
+            </div>
+          )}
         </section>
 
-        <div className="space-y-3">
-          <h2 className="px-1 font-display text-base font-bold text-hubble-textPrimary dark:text-white">
-            Discussions in {community.name}
-          </h2>
-          {communityPosts.length === 0 ? (
-            <EmptyState
-              icon={<MessagesSquare className="h-7 w-7" />}
-              title="No discussions yet"
-              description={`Be the first to start a conversation in ${community.name}.`}
-              actionLabel="Back to Bubbles"
-              onAction={() => navigate('/bubbles')}
-            />
-          ) : (
-            communityPosts.map((post) => (
-              <BubblePostCard
-                key={post.id}
-                post={post}
-                bubble={community}
-                userVote={bubblePostVotes[post.id] || null}
-                userDebateVote={bubbleDebateVotes[post.id] || null}
-                onVotePost={handleVotePost}
-                onVoteDebate={handleVoteDebate}
-                onOpenCommunity={(id) => navigate(`/bubbles/${id}`)}
-                onOpenPost={(id) => navigate(`/bubbles/post/${id}`)}
-                onOpenAuthor={(author) =>
-                  navigate(getUserProfilePath(author, userDirectory, currentUser))
-                }
+        {!canViewPrivate ? (
+          <EmptyState
+            icon={<Users className="h-7 w-7" />}
+            title="Private Bubble"
+            description={`Join ${community.name} to view discussions and members.`}
+            actionLabel="+ Join Bubble"
+            onAction={() => handleToggleJoin(community.name)}
+          />
+        ) : communityTab === 'members' ? (
+          <section className="hubble-card p-5 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-hubble-brandDeep dark:text-white">
+                Members ({communityMembers.length})
+              </h2>
+              <span className="text-xs font-medium text-hubble-textMuted dark:text-cosmic-muted">
+                All joined members
+              </span>
+            </div>
+
+            {communityMembers.length === 0 ? (
+              <p className="py-6 text-center text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                No members have joined this Bubble yet.
+              </p>
+            ) : (
+              <ul className="divide-y divide-hubble-purpleBorder/50 dark:divide-cosmic-border">
+                {communityMembers.map((member) => (
+                  <li key={member.id} className="py-2.5 first:pt-0 last:pb-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(
+                          getUserProfilePath(
+                            {
+                              id: member.id,
+                              name: member.name,
+                              handle: member.handle,
+                              isUserCreated: member.isCurrentUser,
+                            },
+                            userDirectory,
+                            currentUser
+                          )
+                        )
+                      }
+                      className="focus-ring group flex w-full items-center justify-between gap-3 rounded-2xl p-2 text-left transition hover:bg-hubble-purpleBg/60 dark:hover:bg-cosmic-elevated/60"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <Avatar
+                          src={member.avatar}
+                          name={member.name}
+                          size="sm"
+                          shape="rounded-square"
+                          ring
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="truncate text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary group-hover:underline dark:text-white dark:group-hover:text-cosmic-accent">
+                              {member.name}
+                            </p>
+                            {member.isCreator && <Badge variant="purple">Creator</Badge>}
+                            {member.isCurrentUser && <Badge variant="pink">You</Badge>}
+                          </div>
+                          <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                            {member.handle}
+                            {member.postsCount > 0 || member.commentsCount > 0
+                              ? ` · ${member.postsCount} ${member.postsCount === 1 ? 'post' : 'posts'} · ${member.commentsCount} ${member.commentsCount === 1 ? 'comment' : 'comments'}`
+                              : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight
+                        className="h-4 w-4 shrink-0 text-hubble-textMuted transition-transform group-hover:translate-x-0.5 dark:text-cosmic-muted"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between px-1">
+              <h2 className="font-display text-base font-bold text-hubble-brandDeep dark:text-white">
+                Discussions in {community.name}
+              </h2>
+              <span className="text-xs font-medium text-hubble-textMuted dark:text-cosmic-muted">
+                {communityPosts.length}{' '}
+                {communityPosts.length === 1 ? 'post' : 'posts'}
+              </span>
+            </div>
+            {communityPosts.length === 0 ? (
+              <EmptyState
+                icon={<MessagesSquare className="h-7 w-7" />}
+                title="No discussions yet"
+                description={`Be the first to start a conversation in ${community.name}.`}
+                actionLabel="+ New Post"
+                onAction={() => {
+                  if (guardGuestWrite()) return;
+                  setNewPostOpen(true);
+                }}
               />
-            ))
-          )}
-        </div>
+            ) : (
+              communityPosts.map((post) => (
+                <BubblePostCard
+                  key={post.id}
+                  post={post}
+                  bubble={community}
+                  currentUser={currentUser}
+                  userDirectory={userDirectory}
+                  userVote={bubblePostVotes[post.id] || null}
+                  userDebateVote={bubbleDebateVotes[post.id] || null}
+                  onVotePost={handleVotePost}
+                  onVoteDebate={handleVoteDebate}
+                  onOpenCommunity={(id) => navigate(`/bubbles/${id}`)}
+                  onOpenPost={(id) => navigate(`/bubbles/post/${id}`)}
+                  onOpenAuthor={(author) =>
+                    navigate(getUserProfilePath(author, userDirectory, currentUser))
+                  }
+                />
+              ))
+            )}
+          </div>
+        )}
+
+        {/* Create Discussion / Debate Modal */}
+        <AdaptiveModal
+          open={newPostOpen}
+          onClose={() => setNewPostOpen(false)}
+          title={`Post in ${community.name}`}
+          subtitle="Visible to all members of this Bubble"
+        >
+          <form onSubmit={handleCreateCommunityPost} className="space-y-3.5">
+            <Input
+              label="Title"
+              placeholder="What do you want to discuss or debate?"
+              value={newPostTitle}
+              onChange={(e) => setNewPostTitle(e.target.value)}
+            />
+            <div className="space-y-1.5">
+              <label
+                htmlFor="bubble-post-desc"
+                className="block text-xs font-bold text-hubble-textPrimary dark:text-white"
+              >
+                Details
+              </label>
+              <textarea
+                id="bubble-post-desc"
+                rows={3}
+                value={newPostDesc}
+                onChange={(e) => setNewPostDesc(e.target.value)}
+                placeholder="Share context, ideas, or arguments..."
+                className="w-full resize-none rounded-2xl border border-hubble-purpleBorder bg-hubble-inputBg px-3.5 py-2.5 text-sm text-hubble-textPrimary placeholder:text-hubble-placeholder focus:border-hubble-primary focus:outline-none focus:ring-2 focus:ring-hubble-primary/20 dark:border-cosmic-border dark:bg-cosmic-elevated dark:text-white"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hubble-purpleBorder/70 bg-hubble-purpleBg/50 px-3.5 py-2.5 dark:border-cosmic-border dark:bg-cosmic-elevated/60">
+              <div>
+                <p className="text-xs font-bold text-hubble-textPrimary dark:text-white">
+                  Make this a Debate Poll
+                </p>
+                <p className="text-[11px] text-hubble-textMuted dark:text-cosmic-muted">
+                  Adds live For / Against voting buttons
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={newPostIsDebate}
+                onChange={(e) => setNewPostIsDebate(e.target.checked)}
+                aria-label="Make this a Debate Poll"
+                className="h-4 w-4 accent-hubble-primary"
+              />
+            </div>
+
+            {!newPostIsDebate && (
+              <Input
+                label="Category"
+                placeholder="Discussion, Local Guide, Launch..."
+                value={newPostCategory}
+                onChange={(e) => setNewPostCategory(e.target.value)}
+              />
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setNewPostOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" loading={creatingPost}>
+                Publish Post
+              </Button>
+            </div>
+          </form>
+        </AdaptiveModal>
       </div>
     );
   }
@@ -633,10 +1240,10 @@ export default function BubblesPage() {
   return (
     <div className="space-y-4">
       {/* Header Card */}
-      <section className="hubble-card p-5 space-y-4">
+      <section className="hubble-card rounded-3xl border border-hubble-purpleBorder/80 bg-white p-5 space-y-4 shadow-[0_2px_10px_rgba(124,58,237,0.05)] dark:border-cosmic-border dark:bg-cosmic-surface">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
-            <h1 className="font-display text-2xl font-bold text-hubble-textPrimary dark:text-white">
+            <h1 className="font-display text-2xl font-bold text-hubble-brandDeep dark:text-white">
               Bubbles
             </h1>
             <p className="text-sm text-hubble-textMuted dark:text-cosmic-muted">
@@ -687,95 +1294,178 @@ export default function BubblesPage() {
                 role="tab"
                 aria-selected={isSelected}
                 onClick={() => handleSelectTab(tab.id)}
-                className={`focus-ring flex-1 rounded-full py-2 text-xs font-bold transition-all ${
+                className={`focus-ring inline-flex flex-1 items-center justify-center gap-1.5 rounded-full py-2 text-xs font-bold transition-all ${
                   isSelected
                     ? 'bg-hubble-gradient text-white shadow-hubble-sm'
                     : 'text-hubble-textPrimary hover:text-hubble-brandDeep dark:text-cosmic-accent'
                 }`}
               >
-                {tab.label}
+                <span>{tab.label}</span>
+                {tab.id === 'group-chats' && unreadGroupCount > 0 && (
+                  <span
+                    className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold ${
+                      isSelected
+                        ? 'bg-white text-hubble-primary'
+                        : 'bg-hubble-accentPink text-white'
+                    }`}
+                  >
+                    {unreadGroupCount}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
       </section>
 
-      {/* Tab 1: Your Bubbles */}
+      {/* Tab 1: Your Bubbles (Only Bubbles Created by Logged-in User) */}
       {activeTab === 'your-bubbles' && (
         <div className="space-y-4">
-          {/* Joined Bubble Categories Strip */}
-          <section aria-label="Your joined Bubbles" className="hubble-card p-4">
-            {joinedCommunities.length === 0 ? (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                  You haven&apos;t joined any Bubbles yet.
-                </p>
-                <Button size="sm" onClick={() => handleSelectTab('discover')}>
-                  Explore Discover
-                </Button>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2.5 overflow-x-auto pb-0.5 scrollbar-none">
-                {joinedCommunities.map((bubble) => (
-                  <button
-                    key={bubble.id}
-                    type="button"
-                    onClick={() => navigate(`/bubbles/${bubble.id}`)}
-                    className="focus-ring flex shrink-0 items-center gap-2 rounded-2xl border border-hubble-purpleBorder bg-hubble-purpleBg/70 px-3.5 py-2 text-left transition hover:border-hubble-primary/50 hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:bg-cosmic-elevated dark:hover:bg-cosmic-elevated/80"
-                  >
-                    <span
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-white shadow-2xs"
-                      style={{ backgroundColor: bubble.color || '#6535EA' }}
-                    >
-                      <BubbleIcon iconName={bubble.iconName} className="h-3.5 w-3.5" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="truncate text-xs font-bold text-hubble-textPrimary dark:text-white">
-                        {bubble.name}
-                      </p>
-                      <p className="text-[10px] font-medium text-hubble-textMuted dark:text-cosmic-muted">
-                        {bubble.members} members
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Hot in Your Bubbles */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between px-1">
-              <h2 className="flex items-center gap-1.5 font-display text-base font-bold text-hubble-textPrimary dark:text-white">
-                <Flame className="h-4 w-4 text-hubble-primary dark:text-cosmic-accent" />
-                Hot in Your Bubbles
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div>
+              <h2 className="font-display text-base font-bold text-hubble-brandDeep dark:text-white">
+                Your Bubbles ({myCreatedBubbles.length})
               </h2>
-              <span className="text-xs font-medium text-hubble-textMuted dark:text-cosmic-muted">
-                {hotPosts.length} active threads
-              </span>
+              <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                Bubbles you created with live For &amp; Against voter breakdown
+              </p>
             </div>
-
-            {hotPosts.map((post) => (
-              <BubblePostCard
-                key={post.id}
-                post={post}
-                bubble={bubblesById[post.communityId]}
-                userVote={bubblePostVotes[post.id] || null}
-                userDebateVote={bubbleDebateVotes[post.id] || null}
-                onVotePost={handleVotePost}
-                onVoteDebate={handleVoteDebate}
-                onOpenCommunity={(id) => navigate(`/bubbles/${id}`)}
-                onOpenPost={(id) => navigate(`/bubbles/post/${id}`)}
-                onOpenAuthor={(author) =>
-                  navigate(getUserProfilePath(author, userDirectory, currentUser))
-                }
-              />
-            ))}
+            <Button
+              size="sm"
+              onClick={() => {
+                if (guardGuestWrite()) return;
+                setActionModalTab('create');
+                setActionModalOpen(true);
+              }}
+            >
+              + Create Bubble
+            </Button>
           </div>
+
+          {myCreatedBubbles.length === 0 ? (
+            <EmptyState
+              icon={<MessagesSquare className="h-7 w-7" />}
+              title="You haven't created any Bubbles yet"
+              description="Create your first Bubble to gather votes and see who voted For or Against in real time."
+              actionLabel="+ Create Bubble"
+              onAction={() => {
+                if (guardGuestWrite()) return;
+                setActionModalTab('create');
+                setActionModalOpen(true);
+              }}
+            />
+          ) : (
+            <div className="space-y-3">
+              {myCreatedBubbles.map((bubble) => {
+                const stats = getBubbleVoteStats(bubble.id);
+                const memberCount = getBubbleMembersList(bubble, {
+                  bubbleMembers,
+                  joinedBubbles,
+                  bubblePosts,
+                  currentUser,
+                  userDirectory,
+                }).length;
+
+                return (
+                  <article
+                    key={bubble.id}
+                    className="hubble-card rounded-3xl border border-hubble-purpleBorder/80 bg-white p-4 sm:p-5 space-y-3.5 shadow-[0_2px_10px_rgba(124,58,237,0.05)] dark:border-cosmic-border dark:bg-cosmic-surface"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/bubbles/${bubble.id}`)}
+                        className="focus-ring flex min-w-0 items-center gap-2.5 rounded-xl text-left"
+                      >
+                        <span
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white shadow-2xs"
+                          style={{ backgroundColor: bubble.color || '#6535EA' }}
+                        >
+                          <BubbleIcon iconName={bubble.iconName} className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="truncate font-display text-base font-bold text-hubble-brandDeep hover:text-hubble-primary dark:text-white dark:hover:text-cosmic-accent">
+                            {bubble.name}
+                          </h3>
+                          <p className="text-[11px] font-medium text-hubble-textMuted dark:text-cosmic-muted">
+                            {memberCount} {memberCount === 1 ? 'member' : 'members'}
+                          </p>
+                        </div>
+                      </button>
+
+                      <Badge variant="purple">
+                        {stats.totalVotes} {stats.totalVotes === 1 ? 'total vote' : 'total votes'}
+                      </Badge>
+                    </div>
+
+                    {bubble.description && (
+                      <p className="text-xs leading-relaxed text-hubble-textBody dark:text-cosmic-muted sm:text-sm">
+                        {bubble.description}
+                      </p>
+                    )}
+
+                    {/* Live Vote Bar + Clickable For / Against Voter Counts */}
+                    <div className="space-y-2.5 rounded-2xl border border-hubble-purpleBorder/80 bg-hubble-purpleBg/55 p-3.5 dark:border-cosmic-border dark:bg-cosmic-elevated/60">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setVotersModal({ bubbleId: bubble.id, side: 'for' })}
+                          className="focus-ring inline-flex items-center gap-1 rounded-lg px-2 py-1 text-emerald-700 transition hover:bg-emerald-100/80 dark:text-emerald-400 dark:hover:bg-emerald-950/50"
+                        >
+                          <span>
+                            For · {stats.forVoters.length} ({stats.forPct}%)
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVotersModal({ bubbleId: bubble.id, side: 'against' })}
+                          className="focus-ring inline-flex items-center gap-1 rounded-lg px-2 py-1 text-rose-700 transition hover:bg-rose-100/80 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                        >
+                          <span>
+                            Against · {stats.againstVoters.length} ({stats.againstPct}%)
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-cosmic-surface">
+                        <div
+                          className="h-full bg-emerald-500 transition-all duration-300"
+                          style={{ width: `${stats.forPct}%` }}
+                        />
+                        <div
+                          className="h-full bg-rose-500 transition-all duration-300"
+                          style={{ width: `${stats.againstPct}%` }}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setVotersModal({ bubbleId: bubble.id, side: 'for' })}
+                          className="focus-ring inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-white py-2 text-xs font-bold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-800 dark:bg-cosmic-surface dark:text-emerald-300"
+                        >
+                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                          For Voters ({stats.forVoters.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVotersModal({ bubbleId: bubble.id, side: 'against' })}
+                          className="focus-ring inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-white py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-50 dark:border-rose-800 dark:bg-cosmic-surface dark:text-rose-300"
+                        >
+                          <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                          Against Voters ({stats.againstVoters.length})
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      {/* Tab 2: Discover */}
+      {/* Tab 2: Discover (Public Bubbles Created by All Users with Live For / Against Voting) */}
       {activeTab === 'discover' && (
         <div className="space-y-4">
           <div className="hubble-card p-4">
@@ -805,24 +1495,40 @@ export default function BubblesPage() {
             </div>
           </div>
 
-          {discoverList.length === 0 ? (
+          {publicDiscoverBubbles.length === 0 ? (
             <EmptyState
               icon={<Compass className="h-7 w-7" />}
-              title="No matching Bubbles"
+              title="No matching public Bubbles"
               description="Try another search keyword or create a new Bubble with the (+) button."
-              actionLabel="Clear Search"
-              onAction={() => setDiscoverQuery('')}
+              actionLabel={discoverQuery ? 'Clear Search' : '+ Create Bubble'}
+              onAction={() => {
+                if (discoverQuery) {
+                  setDiscoverQuery('');
+                } else if (!guardGuestWrite()) {
+                  setActionModalTab('create');
+                  setActionModalOpen(true);
+                }
+              }}
             />
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {discoverList.map((bubble) => {
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              {publicDiscoverBubbles.map((bubble) => {
                 const isJoined = Boolean(joinedBubbles[bubble.name]);
+                const stats = getBubbleVoteStats(bubble.id);
+                const memberCount = getBubbleMembersList(bubble, {
+                  bubbleMembers,
+                  joinedBubbles,
+                  bubblePosts,
+                  currentUser,
+                  userDirectory,
+                }).length;
+
                 return (
                   <article
                     key={bubble.id}
-                    className="hubble-card flex flex-col justify-between p-4"
+                    className="hubble-card flex flex-col justify-between rounded-3xl border border-hubble-purpleBorder/80 bg-white p-4 space-y-3.5 shadow-[0_2px_10px_rgba(124,58,237,0.05)] dark:border-cosmic-border dark:bg-cosmic-surface"
                   >
-                    <div>
+                    <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <button
                           type="button"
@@ -835,19 +1541,85 @@ export default function BubblesPage() {
                           >
                             <BubbleIcon iconName={bubble.iconName} className="h-4 w-4" />
                           </span>
-                          <h2 className="truncate font-display text-base font-bold text-hubble-textPrimary hover:text-hubble-primary dark:text-white dark:hover:text-cosmic-accent">
-                            {bubble.name}
-                          </h2>
+                          <div className="min-w-0">
+                            <h2 className="truncate font-display text-base font-bold text-hubble-brandDeep hover:text-hubble-primary dark:text-white dark:hover:text-cosmic-accent">
+                              {bubble.name}
+                            </h2>
+                            <p className="text-[11px] font-medium text-hubble-textMuted dark:text-cosmic-muted">
+                              {memberCount} {memberCount === 1 ? 'member' : 'members'}
+                            </p>
+                          </div>
                         </button>
-                        <Badge variant="purple">{bubble.members}</Badge>
+                        <Badge variant="purple">
+                          {stats.totalVotes} {stats.totalVotes === 1 ? 'vote' : 'votes'}
+                        </Badge>
                       </div>
-                      <p className="mt-2.5 text-xs leading-relaxed text-hubble-textMuted dark:text-cosmic-muted">
+                      <p className="text-xs leading-relaxed text-hubble-textMuted dark:text-cosmic-muted">
                         {bubble.description}
                       </p>
+
+                      {/* Live For / Against Voting Section */}
+                      <div className="space-y-2 rounded-2xl border border-hubble-purpleBorder/70 bg-hubble-purpleBg/55 p-3 dark:border-cosmic-border dark:bg-cosmic-elevated/60">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-bold">
+                          <button
+                            type="button"
+                            onClick={() => setVotersModal({ bubbleId: bubble.id, side: 'for' })}
+                            className="focus-ring rounded text-emerald-700 hover:underline dark:text-emerald-400"
+                          >
+                            For · {stats.forPct}% ({stats.forVoters.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setVotersModal({ bubbleId: bubble.id, side: 'against' })}
+                            className="focus-ring rounded text-rose-700 hover:underline dark:text-rose-400"
+                          >
+                            Against · {stats.againstPct}% ({stats.againstVoters.length})
+                          </button>
+                        </div>
+
+                        <div className="flex h-2 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-cosmic-surface">
+                          <div
+                            className="h-full bg-emerald-500 transition-all duration-300"
+                            style={{ width: `${stats.forPct}%` }}
+                          />
+                          <div
+                            className="h-full bg-rose-500 transition-all duration-300"
+                            style={{ width: `${stats.againstPct}%` }}
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            aria-pressed={stats.userVote === 'for'}
+                            onClick={() => handleVoteBubble(bubble.id, 'for')}
+                            className={`focus-ring rounded-xl border py-1.5 text-xs font-bold transition ${
+                              stats.userVote === 'for'
+                                ? 'border-emerald-500 bg-emerald-500 text-white shadow-sm'
+                                : 'border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:bg-cosmic-surface dark:text-emerald-300'
+                            }`}
+                          >
+                            {stats.userVote === 'for' ? '✓ For' : 'For'}
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={stats.userVote === 'against'}
+                            onClick={() => handleVoteBubble(bubble.id, 'against')}
+                            className={`focus-ring rounded-xl border py-1.5 text-xs font-bold transition ${
+                              stats.userVote === 'against'
+                                ? 'border-rose-500 bg-rose-500 text-white shadow-sm'
+                                : 'border-rose-200 bg-white text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:bg-cosmic-surface dark:text-rose-300'
+                            }`}
+                          >
+                            {stats.userVote === 'against' ? '✓ Against' : 'Against'}
+                          </button>
+                        </div>
+                      </div>
                     </div>
+
                     <Button
                       size="sm"
-                      className="mt-4 w-full"
+                      className="w-full"
                       variant={isJoined ? 'secondary' : 'primary'}
                       onClick={() => handleToggleJoin(bubble.name)}
                     >
@@ -861,16 +1633,142 @@ export default function BubblesPage() {
         </div>
       )}
 
-      {/* Tab 3: Group chats */}
+      {/* Voters List Modal (For / Against) */}
+      <AdaptiveModal
+        open={Boolean(votersModal)}
+        onClose={() => setVotersModal(null)}
+        title={
+          votersModal
+            ? `${bubblesById[votersModal.bubbleId]?.name || 'Bubble'} — ${
+                votersModal.side === 'for' ? 'For Voters' : 'Against Voters'
+              }`
+            : 'Voters'
+        }
+        subtitle={
+          votersModal?.side === 'for'
+            ? 'Users who voted For this Bubble'
+            : 'Users who voted Against this Bubble'
+        }
+        maxWidthClass="md:max-w-md"
+      >
+        {votersModal && (() => {
+          const stats = getBubbleVoteStats(votersModal.bubbleId);
+          const list = votersModal.side === 'for' ? stats.forVoters : stats.againstVoters;
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 rounded-2xl border border-hubble-purpleBorder/80 bg-[#FBF9FF] p-1 dark:border-cosmic-border dark:bg-cosmic-elevated/80">
+                <button
+                  type="button"
+                  onClick={() => setVotersModal({ ...votersModal, side: 'for' })}
+                  className={`focus-ring rounded-xl py-2 text-xs font-bold transition-all ${
+                    votersModal.side === 'for'
+                      ? 'bg-emerald-500 text-white shadow-xs'
+                      : 'text-hubble-textPrimary dark:text-cosmic-accent'
+                  }`}
+                >
+                  For ({stats.forVoters.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVotersModal({ ...votersModal, side: 'against' })}
+                  className={`focus-ring rounded-xl py-2 text-xs font-bold transition-all ${
+                    votersModal.side === 'against'
+                      ? 'bg-rose-500 text-white shadow-xs'
+                      : 'text-hubble-textPrimary dark:text-cosmic-accent'
+                  }`}
+                >
+                  Against ({stats.againstVoters.length})
+                </button>
+              </div>
+
+              {list.length === 0 ? (
+                <p className="py-6 text-center text-xs font-medium text-hubble-textMuted dark:text-cosmic-muted">
+                  No users have voted {votersModal.side === 'for' ? 'For' : 'Against'} this Bubble yet.
+                </p>
+              ) : (
+                <ul className="max-h-72 divide-y divide-hubble-purpleBorder/50 overflow-y-auto pr-1 dark:divide-cosmic-border">
+                  {list.map((voter) => (
+                    <li key={voter.userId || voter.name} className="py-2 first:pt-0 last:pb-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVotersModal(null);
+                          navigate(
+                            getUserProfilePath(
+                              {
+                                id: voter.userId,
+                                name: voter.name,
+                                handle: voter.handle,
+                              },
+                              userDirectory,
+                              currentUser
+                            )
+                          );
+                        }}
+                        className="focus-ring group flex w-full items-center gap-3 rounded-xl p-1.5 text-left transition hover:bg-hubble-purpleBg/60 dark:hover:bg-cosmic-elevated"
+                      >
+                        <Avatar
+                          src={voter.avatar}
+                          name={voter.name}
+                          size="sm"
+                          shape="rounded-square"
+                          ring
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-bold text-hubble-textPrimary group-hover:text-hubble-primary group-hover:underline dark:text-white dark:group-hover:text-cosmic-accent">
+                            {voter.name}
+                          </p>
+                          <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                            {voter.handle}
+                          </p>
+                        </div>
+                        <ChevronRight
+                          className="h-4 w-4 shrink-0 text-hubble-textMuted dark:text-cosmic-muted"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })()}
+      </AdaptiveModal>
+
+      {/* Tab 3: Bubbles Group Chats (Independent from DMs) */}
       {activeTab === 'group-chats' && (
         <div className="space-y-3">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <div>
+              <h2 className="font-display text-base font-bold text-hubble-brandDeep dark:text-white">
+                Bubbles Group Chats
+              </h2>
+              <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                Community group conversations inside Bubbles
+              </p>
+            </div>
+            <Button
+              size="sm"
+              onClick={() => {
+                if (guardGuestWrite()) return;
+                setCreateGroupOpen(true);
+              }}
+            >
+              + New Group
+            </Button>
+          </div>
+
           {groupChats.length === 0 ? (
             <EmptyState
               icon={<Users className="h-7 w-7" />}
-              title="No group chats yet"
-              description="Join a Bubble or start a group chat in DMs."
-              actionLabel="Open DMs"
-              onAction={() => navigate('/chats')}
+              title="No Bubbles group chats yet"
+              description="Create a group chat for your Bubble community to start discussing together."
+              actionLabel="+ Create Group Chat"
+              onAction={() => {
+                if (guardGuestWrite()) return;
+                setCreateGroupOpen(true);
+              }}
             />
           ) : (
             groupChats.map((chat) => {
@@ -880,16 +1778,17 @@ export default function BubblesPage() {
                   : null;
               const previewText = latestMsg
                 ? latestMsg.sender === 'user'
-                  ? `You: ${latestMsg.text || (latestMsg.mediaUri ? 'Photo' : latestMsg.isVoice ? 'Voice note' : 'Sticker')}`
-                  : `${latestMsg.senderName ? `${latestMsg.senderName}: ` : ''}${latestMsg.text || ''}`
+                  ? `You: ${latestMsg.text || (latestMsg.mediaUri ? (latestMsg.isVideo ? 'Video' : 'Photo') : 'Sticker')}`
+                  : `${latestMsg.senderName ? `${latestMsg.senderName}: ` : ''}${latestMsg.text || (latestMsg.mediaUri ? 'Media' : 'Sticker')}`
                 : chat.lastMessage || 'No messages yet';
               const timestamp = latestMsg?.time || chat.time || '';
+              const memberCount = Array.isArray(chat.members) ? chat.members.length : 0;
 
               return (
                 <button
                   key={chat.id}
                   type="button"
-                  onClick={() => navigate(`/chats?chatId=${encodeURIComponent(chat.id)}`)}
+                  onClick={() => navigate(`/bubbles/group/${encodeURIComponent(chat.id)}`)}
                   className="focus-ring hubble-card group flex w-full items-center gap-3.5 rounded-2xl bg-white p-4 text-left transition hover:border-hubble-primary/40 hover:shadow-md dark:bg-cosmic-surface"
                 >
                   <Avatar
@@ -901,11 +1800,17 @@ export default function BubblesPage() {
                   />
 
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-display text-sm font-bold text-hubble-textPrimary dark:text-white">
-                      {chat.name}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate font-display text-sm font-bold text-hubble-brandDeep dark:text-white">
+                        {chat.name}
+                      </p>
+                      {chat.communityName && <Badge variant="purple">{chat.communityName}</Badge>}
+                    </div>
                     <p className="mt-0.5 truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
                       {previewText}
+                    </p>
+                    <p className="mt-0.5 text-[10px] font-semibold text-hubble-textMuted/80 dark:text-cosmic-muted">
+                      {memberCount} {memberCount === 1 ? 'member' : 'members'}
                     </p>
                   </div>
 
@@ -933,6 +1838,122 @@ export default function BubblesPage() {
           )}
         </div>
       )}
+
+      {/* Create Bubbles Group Chat Modal */}
+      <AdaptiveModal
+        open={createGroupOpen}
+        onClose={() => setCreateGroupOpen(false)}
+        title="New Bubbles Group Chat"
+        subtitle="Create a group conversation inside Bubbles"
+        maxWidthClass="md:max-w-md"
+      >
+        <form onSubmit={handleCreateBubbleGroupChat} className="space-y-4">
+          <Input
+            label="Group Name"
+            placeholder="e.g., Indie Makers Lounge"
+            value={newGroupName}
+            onChange={(e) => setNewGroupName(e.target.value)}
+          />
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="bubble-group-community"
+              className="block text-xs font-bold text-hubble-textPrimary dark:text-white"
+            >
+              Link to a Bubble (optional)
+            </label>
+            <select
+              id="bubble-group-community"
+              value={newGroupCommunityId}
+              onChange={(e) => setNewGroupCommunityId(e.target.value)}
+              className="focus-ring w-full rounded-2xl border border-hubble-purpleBorder bg-hubble-inputBg px-3.5 py-2.5 text-sm text-hubble-textPrimary dark:border-cosmic-border dark:bg-cosmic-elevated dark:text-white"
+            >
+              <option value="">General Bubbles Group</option>
+              {bubbles.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-bold text-hubble-textPrimary dark:text-white">
+              Add Members
+            </p>
+            {directoryMembersForGroup.length === 0 ? (
+              <p className="rounded-xl bg-hubble-purpleBg/50 p-3 text-center text-xs text-hubble-textMuted dark:bg-cosmic-elevated dark:text-cosmic-muted">
+                No other users found yet. You can add members anytime.
+              </p>
+            ) : (
+              <ul className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                {directoryMembersForGroup.map((user) => {
+                  const key = user.id || user.name;
+                  const isSelected = Boolean(selectedGroupMembers[key]);
+                  return (
+                    <li key={key}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedGroupMembers((prev) => ({
+                            ...prev,
+                            [key]: !prev[key],
+                          }))
+                        }
+                        className={`focus-ring flex w-full items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
+                          isSelected
+                            ? 'bg-hubble-purpleBg ring-1 ring-hubble-primary/40 dark:bg-cosmic-elevated'
+                            : 'hover:bg-hubble-purpleBg/50 dark:hover:bg-cosmic-elevated/60'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <Avatar
+                            src={user.avatar}
+                            name={user.name}
+                            size="xs"
+                            shape="rounded-square"
+                          />
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold text-hubble-textPrimary dark:text-white">
+                              {user.name}
+                            </p>
+                            <p className="truncate text-[11px] text-hubble-textMuted dark:text-cosmic-muted">
+                              {user.handle}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                            isSelected
+                              ? 'border-transparent bg-hubble-gradient text-white'
+                              : 'border-hubble-purpleBorder dark:border-cosmic-border'
+                          }`}
+                        >
+                          {isSelected && <Check className="h-3 w-3" />}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setCreateGroupOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" loading={creatingGroup}>
+              Create Group
+            </Button>
+          </div>
+        </form>
+      </AdaptiveModal>
 
       {/* (+) Modal: Create or Join a Bubble */}
       <AdaptiveModal

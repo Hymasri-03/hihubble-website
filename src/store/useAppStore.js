@@ -246,6 +246,35 @@ function syncUserAcrossContent(contentState, prevUser, nextUser) {
   };
 }
 
+function getChatActivityTimestamp(chat) {
+  if (!chat) return 0;
+  let latest = typeof chat.lastActivityAt === 'number' ? chat.lastActivityAt : 0;
+  if (Array.isArray(chat.messages)) {
+    for (let i = chat.messages.length - 1; i >= 0; i -= 1) {
+      const m = chat.messages[i];
+      const ts =
+        typeof m?.createdAt === 'number'
+          ? m.createdAt
+          : typeof m?.timestamp === 'number'
+            ? m.timestamp
+            : 0;
+      if (ts > latest) latest = ts;
+    }
+  }
+  return latest;
+}
+
+function sortChatsByRecent(chats) {
+  if (!Array.isArray(chats)) return [];
+  return chats
+    .map((chat, index) => ({ chat, index, ts: getChatActivityTimestamp(chat) }))
+    .sort((a, b) => {
+      if (b.ts !== a.ts) return b.ts - a.ts;
+      return a.index - b.index;
+    })
+    .map((entry) => entry.chat);
+}
+
 function mergePersistedState(persistedState, currentState) {
   if (!persistedState || typeof persistedState !== 'object') {
     return currentState;
@@ -302,12 +331,31 @@ function mergePersistedState(persistedState, currentState) {
     },
     posts: syncedContent.posts,
     storyGroups: syncedContent.storyGroups,
-    chats: Array.isArray(persistedState.chats) ? persistedState.chats : currentState.chats,
+    chats: sortChatsByRecent(
+      Array.isArray(persistedState.chats) ? persistedState.chats : currentState.chats
+    ),
     bubbles:
       Array.isArray(persistedState.bubbles) && persistedState.bubbles.length > 0
         ? persistedState.bubbles
         : currentState.bubbles,
     bubblePosts: syncedContent.bubblePosts,
+    bubbleMembers:
+      persistedState.bubbleMembers && typeof persistedState.bubbleMembers === 'object'
+        ? persistedState.bubbleMembers
+        : currentState.bubbleMembers,
+    bubbleGroupChats: sortChatsByRecent(
+      Array.isArray(persistedState.bubbleGroupChats)
+        ? persistedState.bubbleGroupChats
+        : currentState.bubbleGroupChats
+    ),
+    bubbleVotes:
+      persistedState.bubbleVotes && typeof persistedState.bubbleVotes === 'object'
+        ? persistedState.bubbleVotes
+        : currentState.bubbleVotes,
+    pollVotes:
+      persistedState.pollVotes && typeof persistedState.pollVotes === 'object'
+        ? persistedState.pollVotes
+        : currentState.pollVotes,
     bubblePostVotes:
       persistedState.bubblePostVotes && typeof persistedState.bubblePostVotes === 'object'
         ? persistedState.bubblePostVotes
@@ -410,6 +458,10 @@ function mergePersistedState(persistedState, currentState) {
       persistedState.savedPostIds && typeof persistedState.savedPostIds === 'object'
         ? persistedState.savedPostIds
         : currentState.savedPostIds,
+    savedPostTimestamps:
+      persistedState.savedPostTimestamps && typeof persistedState.savedPostTimestamps === 'object'
+        ? persistedState.savedPostTimestamps
+        : currentState.savedPostTimestamps,
     hiddenPostIds:
       persistedState.hiddenPostIds && typeof persistedState.hiddenPostIds === 'object'
         ? persistedState.hiddenPostIds
@@ -432,12 +484,15 @@ function mergePersistedState(persistedState, currentState) {
     restrictedUsers: Array.isArray(persistedState.restrictedUsers)
       ? persistedState.restrictedUsers
       : DEFAULT_RESTRICTED_USERS,
+    postReports: Array.isArray(persistedState.postReports)
+      ? persistedState.postReports
+      : currentState.postReports,
   };
 }
 
 export const useAppStore = create(
   persist(
-    (set) => ({
+    (set, get) => ({
       themeMode: 'light',
       session: {
         accessToken: 'mock_token_hymasri',
@@ -460,6 +515,10 @@ export const useAppStore = create(
       chats: MOCK_CHATS,
       bubbles: MOCK_BUBBLES,
       bubblePosts: MOCK_BUBBLE_POSTS,
+      bubbleMembers: {},
+      bubbleGroupChats: [],
+      bubbleVotes: {},
+      pollVotes: {},
       bubblePostVotes: {},
       bubbleDebateVotes: {},
       joinedBubbles: initialJoinedBubbles,
@@ -522,6 +581,7 @@ export const useAppStore = create(
       savedClipIds: {},
       buzzedPosts: {},
       savedPostIds: { 'post-1': true },
+      savedPostTimestamps: { 'post-1': 1700000000000 },
       hiddenPostIds: {},
       followedAuthors: {
         'Alex Rivers': true,
@@ -532,6 +592,7 @@ export const useAppStore = create(
       hubbedByUsers: DEFAULT_HUBBED_BY_USERS,
       blockedUsers: DEFAULT_BLOCKED_USERS,
       restrictedUsers: DEFAULT_RESTRICTED_USERS,
+      postReports: [],
 
       toggleTheme: () =>
         set((state) => ({
@@ -574,6 +635,10 @@ export const useAppStore = create(
 
       addPost: (post) =>
         set((state) => {
+          const existing = state.posts || [];
+          if (post?.id && existing.some((p) => p.id === post.id)) {
+            return state;
+          }
           const cu = state.currentUser;
           const normalizedPost =
             post?.isUserCreated && cu
@@ -586,7 +651,7 @@ export const useAppStore = create(
                 }
               : post;
           return {
-            posts: [normalizedPost, ...(state.posts || [])],
+            posts: [normalizedPost, ...existing],
           };
         }),
 
@@ -637,8 +702,18 @@ export const useAppStore = create(
       toggleSavePost: (postId) =>
         set((state) => {
           const isSaved = Boolean(state.savedPostIds?.[postId]);
+          const nextSavedPostIds = { ...(state.savedPostIds || {}) };
+          const nextSavedTimestamps = { ...(state.savedPostTimestamps || {}) };
+          if (isSaved) {
+            delete nextSavedPostIds[postId];
+            delete nextSavedTimestamps[postId];
+          } else {
+            nextSavedPostIds[postId] = true;
+            nextSavedTimestamps[postId] = Date.now();
+          }
           return {
-            savedPostIds: { ...(state.savedPostIds || {}), [postId]: !isSaved },
+            savedPostIds: nextSavedPostIds,
+            savedPostTimestamps: nextSavedTimestamps,
             posts: (state.posts || []).map((p) =>
               p.id === postId
                 ? {
@@ -755,7 +830,11 @@ export const useAppStore = create(
         set((state) => ({
           posts: (state.posts || []).map((p) => {
             if (p.id !== postId) return p;
-            const nextComments = [comment, ...(p.comments || [])];
+            const existing = p.comments || [];
+            if (comment?.id && existing.some((c) => c.id === comment.id)) {
+              return p;
+            }
+            const nextComments = [comment, ...existing];
             return {
               ...p,
               commentsCount: nextComments.length,
@@ -763,6 +842,44 @@ export const useAppStore = create(
             };
           }),
         })),
+
+      votePostPoll: (postId, optionIndex) =>
+        set((state) => {
+          const userId = state.session?.userId || state.currentUser?.id;
+          if (!postId || typeof optionIndex !== 'number' || !userId || state.session?.isGuest) {
+            return state;
+          }
+          const postPollMap = { ...(state.pollVotes?.[postId] || {}) };
+          const prevIdx = postPollMap[userId];
+          if (prevIdx === optionIndex) return state; // Prevent duplicate vote on same option
+
+          postPollMap[userId] = optionIndex;
+
+          const updatedPosts = (state.posts || []).map((p) => {
+            if (p.id !== postId || !p.poll || !Array.isArray(p.poll.options)) return p;
+            const nextOptions = p.poll.options.map((opt, idx) => {
+              let votes = typeof opt.votes === 'number' ? opt.votes : 0;
+              if (prevIdx === idx) votes = Math.max(0, votes - 1);
+              if (optionIndex === idx) votes += 1;
+              return { ...opt, votes };
+            });
+            return {
+              ...p,
+              poll: {
+                ...p.poll,
+                options: nextOptions,
+              },
+            };
+          });
+
+          return {
+            posts: updatedPosts,
+            pollVotes: {
+              ...(state.pollVotes || {}),
+              [postId]: postPollMap,
+            },
+          };
+        }),
 
       addUserStory: (story) =>
         set((state) => {
@@ -796,18 +913,48 @@ export const useAppStore = create(
         })),
 
       sendChatMessage: (chatId, message) =>
-        set((state) => ({
-          chats: (state.chats || []).map((chat) =>
-            chat.id === chatId
-              ? {
-                  ...chat,
-                  time: message.time,
-                  lastMessage: message.text || 'Sent media',
-                  messages: [...(chat.messages || []), message],
-                }
-              : chat
-          ),
-        })),
+        set((state) => {
+          const existingChats = state.chats || [];
+          const activityAt =
+            typeof message?.createdAt === 'number'
+              ? message.createdAt
+              : typeof message?.timestamp === 'number'
+                ? message.timestamp
+                : Date.now();
+          let updated = false;
+
+          const nextChats = existingChats.map((chat) => {
+            if (chat.id !== chatId) return chat;
+            const existingMessages = chat.messages || [];
+            if (message?.id && existingMessages.some((m) => m.id === message.id)) {
+              return chat;
+            }
+            updated = true;
+            const previewText =
+              message.text?.trim() ||
+              (message.sharedPost
+                ? `Shared ${message.sharedPost.authorName || 'a'}'s post`
+                : 'Sent media');
+            const normalizedMsg = {
+              ...message,
+              createdAt: activityAt,
+            };
+            const isIncoming = Boolean(message?.sender && message.sender !== 'user');
+            return {
+              ...chat,
+              time: message.time,
+              lastActivityAt: activityAt,
+              lastMessage: previewText,
+              unreadCount: isIncoming ? (chat.unreadCount || 0) + 1 : chat.unreadCount || 0,
+              messages: [...existingMessages, normalizedMsg],
+            };
+          });
+
+          if (!updated) return state;
+          return {
+            chats: sortChatsByRecent(nextChats),
+          };
+        }),
 
       markChatRead: (chatId) =>
         set((state) => ({
@@ -822,8 +969,15 @@ export const useAppStore = create(
           if (!groupChat?.id || existing.some((c) => c.id === groupChat.id)) {
             return state;
           }
+          const withTs = {
+            ...groupChat,
+            lastActivityAt:
+              typeof groupChat.lastActivityAt === 'number'
+                ? groupChat.lastActivityAt
+                : Date.now(),
+          };
           return {
-            chats: [groupChat, ...existing],
+            chats: sortChatsByRecent([withTs, ...existing]),
           };
         }),
 
@@ -867,18 +1021,146 @@ export const useAppStore = create(
       },
 
       toggleJoinBubble: (communityName) =>
-        set((state) => ({
-          joinedBubbles: {
-            ...(state.joinedBubbles || {}),
-            [communityName]: !state.joinedBubbles?.[communityName],
-          },
-        })),
+        set((state) => {
+          const wasJoined = Boolean(state.joinedBubbles?.[communityName]);
+          const nextJoined = !wasJoined;
+          const community = (state.bubbles || []).find((b) => b.name === communityName);
+          const cu = state.currentUser;
+          const nextBubbleMembers = { ...(state.bubbleMembers || {}) };
+
+          if (community?.id && cu?.name) {
+            const existing = Array.isArray(nextBubbleMembers[community.id])
+              ? nextBubbleMembers[community.id]
+              : [];
+            const cuIdLower = (cu.id || '').toLowerCase();
+            const cuNameLower = cu.name.toLowerCase();
+            if (nextJoined) {
+              const alreadyIn = existing.some(
+                (m) =>
+                  (cuIdLower && (m.id || '').toLowerCase() === cuIdLower) ||
+                  (m.name || '').toLowerCase() === cuNameLower
+              );
+              if (!alreadyIn) {
+                nextBubbleMembers[community.id] = [
+                  {
+                    id: cu.id,
+                    name: cu.name,
+                    handle: cu.handle,
+                    avatar: cu.avatarUrl || '',
+                    joinedAt: Date.now(),
+                  },
+                  ...existing,
+                ];
+              }
+            } else {
+              nextBubbleMembers[community.id] = existing.filter(
+                (m) =>
+                  !(
+                    (cuIdLower && (m.id || '').toLowerCase() === cuIdLower) ||
+                    (m.name || '').toLowerCase() === cuNameLower
+                  )
+              );
+            }
+          }
+
+          return {
+            joinedBubbles: {
+              ...(state.joinedBubbles || {}),
+              [communityName]: nextJoined,
+            },
+            bubbleMembers: nextBubbleMembers,
+          };
+        }),
 
       addBubbleCommunity: (community) =>
-        set((state) => ({
-          bubbles: [community, ...(state.bubbles || [])],
-          joinedBubbles: { ...(state.joinedBubbles || {}), [community.name]: true },
-        })),
+        set((state) => {
+          const existing = state.bubbles || [];
+          if (!community?.id || existing.some((b) => b.id === community.id)) {
+            return state;
+          }
+          const cu = state.currentUser;
+          const enriched = {
+            ...community,
+            creatorId: community.creatorId || cu?.id || '',
+            creatorName: community.creatorName || cu?.name || '',
+            isPrivate: Boolean(community.isPrivate),
+          };
+          const nextBubbleMembers = { ...(state.bubbleMembers || {}) };
+          if (cu?.name) {
+            nextBubbleMembers[enriched.id] = [
+              {
+                id: cu.id,
+                name: cu.name,
+                handle: cu.handle,
+                avatar: cu.avatarUrl || '',
+                role: 'creator',
+                joinedAt: Date.now(),
+              },
+            ];
+          }
+          return {
+            bubbles: [enriched, ...existing],
+            joinedBubbles: { ...(state.joinedBubbles || {}), [enriched.name]: true },
+            bubbleMembers: nextBubbleMembers,
+          };
+        }),
+
+      addBubblePost: (post) =>
+        set((state) => {
+          const existing = state.bubblePosts || [];
+          if (!post?.id || existing.some((p) => p.id === post.id)) {
+            return state;
+          }
+          const cu = state.currentUser;
+          const normalized = {
+            ...post,
+            authorId: post.authorId || cu?.id || '',
+            authorName: cu?.name || post.authorName || 'You',
+            authorHandle: cu?.handle || post.authorHandle || '@you',
+            authorAvatar: cu?.avatarUrl || post.authorAvatar || '',
+            upvotes: typeof post.upvotes === 'number' ? post.upvotes : 0,
+            downvotes: typeof post.downvotes === 'number' ? post.downvotes : 0,
+            forVotes: typeof post.forVotes === 'number' ? post.forVotes : 0,
+            againstVotes: typeof post.againstVotes === 'number' ? post.againstVotes : 0,
+            comments: Array.isArray(post.comments) ? post.comments : [],
+            createdAt: post.createdAt || Date.now(),
+          };
+          return {
+            bubblePosts: [normalized, ...existing],
+          };
+        }),
+
+      voteBubbleCommunity: (bubbleId, side) =>
+        set((state) => {
+          if (!bubbleId || (side !== 'for' && side !== 'against')) return state;
+          const userId = state.session?.userId || state.currentUser?.id;
+          if (!userId || state.session?.isGuest) return state;
+
+          const existingForBubble = { ...(state.bubbleVotes?.[bubbleId] || {}) };
+          const currentVote = existingForBubble[userId];
+
+          if (currentVote?.side === side) {
+            // Clicking the active option removes the user's vote
+            delete existingForBubble[userId];
+          } else {
+            // Single active vote per userId per bubble (creates or switches vote)
+            existingForBubble[userId] = {
+              userId,
+              name: state.currentUser?.name || state.session?.fullName || 'User',
+              handle: state.currentUser?.handle || state.session?.username || '@user',
+              avatar: state.currentUser?.avatarUrl || '',
+              side,
+              votedAt: Date.now(),
+            };
+          }
+
+          return {
+            bubbleVotes: {
+              ...(state.bubbleVotes || {}),
+              [bubbleId]: existingForBubble,
+            },
+          };
+        }),
 
       voteBubblePost: (postId, direction) =>
         set((state) => {
@@ -933,6 +1215,167 @@ export const useAppStore = create(
               ? { ...post, comments: [...(post.comments || []), comment] }
               : post
           ),
+        })),
+
+      createBubbleGroupChat: (groupChat) => {
+        const existing = get().bubbleGroupChats || [];
+        const cleanName = (groupChat?.name || '').trim();
+        if (!groupChat?.id || !cleanName) return { ok: false, error: 'Group name is required' };
+        if (
+          existing.some(
+            (g) =>
+              g.id === groupChat.id ||
+              (g.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+          )
+        ) {
+          return { ok: false, duplicate: true, error: 'A Bubble group chat with this name already exists' };
+        }
+        const cu = get().currentUser;
+        const now = Date.now();
+        const creatorMember = cu?.name
+          ? {
+              id: cu.id || 'usr_current',
+              name: cu.name,
+              handle: cu.handle || '@you',
+              avatar: cu.avatarUrl || '',
+              role: 'creator',
+              isOnline: true,
+            }
+          : null;
+
+        const memberMap = new Map();
+        if (creatorMember) {
+          memberMap.set((creatorMember.id || creatorMember.name).toLowerCase(), creatorMember);
+        }
+        (Array.isArray(groupChat.members) ? groupChat.members : []).forEach((m) => {
+          const key = (m?.id || m?.name || '').toLowerCase();
+          if (key && !memberMap.has(key)) {
+            memberMap.set(key, {
+              id: m.id || `usr_${key.replace(/[^a-z0-9]+/g, '_')}`,
+              name: m.name || 'Member',
+              handle: m.handle || `@${key.replace(/[^a-z0-9]+/g, '')}`,
+              avatar: m.avatar || '',
+              role: m.role || 'member',
+              isOnline: Boolean(m.isOnline),
+            });
+          }
+        });
+
+        const newGroup = {
+          id: groupChat.id,
+          name: cleanName,
+          communityId: groupChat.communityId || '',
+          communityName: groupChat.communityName || '',
+          avatar: groupChat.avatar || '',
+          creatorId: cu?.id || '',
+          creatorName: cu?.name || 'You',
+          members: Array.from(memberMap.values()),
+          messages: [],
+          lastMessage: 'Group created',
+          lastSenderName: cu?.name || 'You',
+          time: 'Just now',
+          lastActivityAt: now,
+          unreadCount: 0,
+          createdAt: now,
+        };
+
+        set((state) => ({
+          bubbleGroupChats: sortChatsByRecent([newGroup, ...(state.bubbleGroupChats || [])]),
+        }));
+        return { ok: true, group: newGroup };
+      },
+
+      sendBubbleGroupMessage: (groupId, message) =>
+        set((state) => {
+          const existingGroups = state.bubbleGroupChats || [];
+          const activityAt =
+            typeof message?.createdAt === 'number' ? message.createdAt : Date.now();
+          let updated = false;
+
+          const nextGroups = existingGroups.map((group) => {
+            if (group.id !== groupId) return group;
+            const existingMsgs = group.messages || [];
+            if (message?.id && existingMsgs.some((m) => m.id === message.id)) {
+              return group;
+            }
+            updated = true;
+            const previewText =
+              message.text?.trim() ||
+              (message.sticker
+                ? message.sticker.label || 'Sticker'
+                : message.mediaUri
+                  ? message.isVideo
+                    ? 'Video'
+                    : 'Photo'
+                  : 'Message');
+            const isIncoming = Boolean(message?.sender && message.sender !== 'user');
+            return {
+              ...group,
+              time: message.time,
+              lastActivityAt: activityAt,
+              lastMessage: previewText,
+              lastSenderName: message.senderName || (isIncoming ? 'Member' : 'You'),
+              unreadCount: isIncoming ? (group.unreadCount || 0) + 1 : group.unreadCount || 0,
+              messages: [...existingMsgs, { ...message, createdAt: activityAt }],
+            };
+          });
+
+          if (!updated) return state;
+          return {
+            bubbleGroupChats: sortChatsByRecent(nextGroups),
+          };
+        }),
+
+      markBubbleGroupRead: (groupId) =>
+        set((state) => ({
+          bubbleGroupChats: (state.bubbleGroupChats || []).map((g) =>
+            g.id === groupId ? { ...g, unreadCount: 0 } : g
+          ),
+        })),
+
+      addBubbleGroupMember: (groupId, member) =>
+        set((state) => ({
+          bubbleGroupChats: (state.bubbleGroupChats || []).map((g) => {
+            if (g.id !== groupId) return g;
+            const existingMembers = g.members || [];
+            const key = (member?.id || member?.name || '').toLowerCase();
+            if (
+              !key ||
+              existingMembers.some(
+                (m) =>
+                  (m.id || '').toLowerCase() === key || (m.name || '').toLowerCase() === key
+              )
+            ) {
+              return g;
+            }
+            return {
+              ...g,
+              members: [
+                ...existingMembers,
+                {
+                  id: member.id || `usr_${key.replace(/[^a-z0-9]+/g, '_')}`,
+                  name: member.name || 'Member',
+                  handle: member.handle || `@${key.replace(/[^a-z0-9]+/g, '')}`,
+                  avatar: member.avatar || '',
+                  role: 'member',
+                  isOnline: Boolean(member.isOnline),
+                },
+              ],
+            };
+          }),
+        })),
+
+      removeBubbleGroupMember: (groupId, memberId) =>
+        set((state) => ({
+          bubbleGroupChats: (state.bubbleGroupChats || []).map((g) => {
+            if (g.id !== groupId) return g;
+            return {
+              ...g,
+              members: (g.members || []).filter(
+                (m) => m.id !== memberId || m.role === 'creator'
+              ),
+            };
+          }),
         })),
 
       toggleLikeClip: (clipId) =>
@@ -1406,6 +1849,42 @@ export const useAppStore = create(
           posts: (state.posts || []).filter((p) => p.id !== postId),
         })),
 
+      reportPost: ({ reporterId, postId, postOwnerId, reason, description = '' }) => {
+        const cleanReporterId = String(reporterId || '').trim();
+        const cleanPostId = String(postId || '').trim();
+        const cleanReason = String(reason || '').trim();
+        if (!cleanReporterId || !cleanPostId || !cleanReason) {
+          return { ok: false, error: 'Missing required report fields' };
+        }
+
+        const existingReports = get().postReports || [];
+        const alreadyReported = existingReports.some(
+          (r) => r.reporterId === cleanReporterId && r.postId === cleanPostId
+        );
+        if (alreadyReported) {
+          return { ok: false, duplicate: true };
+        }
+
+        const now = Date.now();
+        const report = {
+          id: `report_${now}_${Math.random().toString(36).slice(2, 6)}`,
+          reporterId: cleanReporterId,
+          postId: cleanPostId,
+          postOwnerId: String(postOwnerId || '').trim(),
+          reason: cleanReason,
+          description: typeof description === 'string' ? description.trim() : '',
+          status: 'pending_review',
+          createdAt: now,
+          timestamp: new Date(now).toISOString(),
+        };
+
+        set((state) => ({
+          postReports: [report, ...(state.postReports || [])],
+        }));
+
+        return { ok: true, report };
+      },
+
       ensureDirectChat: ({ name, handle, avatar }) => {
         const state = get();
         const existing = (state.chats || []).find(
@@ -1474,6 +1953,10 @@ export const useAppStore = create(
         chats: state.chats,
         bubbles: state.bubbles,
         bubblePosts: state.bubblePosts,
+        bubbleMembers: state.bubbleMembers,
+        bubbleGroupChats: state.bubbleGroupChats,
+        bubbleVotes: state.bubbleVotes,
+        pollVotes: state.pollVotes,
         bubblePostVotes: state.bubblePostVotes,
         bubbleDebateVotes: state.bubbleDebateVotes,
         joinedBubbles: state.joinedBubbles,
@@ -1488,12 +1971,14 @@ export const useAppStore = create(
         savedClipIds: state.savedClipIds,
         buzzedPosts: state.buzzedPosts,
         savedPostIds: state.savedPostIds,
+        savedPostTimestamps: state.savedPostTimestamps,
         hiddenPostIds: state.hiddenPostIds,
         followedAuthors: state.followedAuthors,
         userDirectory: state.userDirectory,
         hubbedByUsers: state.hubbedByUsers,
         blockedUsers: state.blockedUsers,
         restrictedUsers: state.restrictedUsers,
+        postReports: state.postReports,
         concerts: state.concerts,
         concertBookings: state.concertBookings,
         concertReminders: state.concertReminders,

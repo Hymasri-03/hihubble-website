@@ -24,6 +24,16 @@ export const bubbleService = {
     return community;
   },
 
+  async createPost(post) {
+    await simulateNetworkDelay(160, 260);
+    useAppStore.getState().addBubblePost(post);
+    return post;
+  },
+
+  async voteBubble(bubbleId, side) {
+    useAppStore.getState().voteBubbleCommunity(bubbleId, side);
+  },
+
   async votePost(postId, direction) {
     useAppStore.getState().voteBubblePost(postId, direction);
   },
@@ -34,5 +44,26 @@ export const bubbleService = {
 
   async addComment(postId, comment) {
     useAppStore.getState().addBubblePostComment(postId, comment);
+  },
+
+  async createGroupChat(groupChat) {
+    await simulateNetworkDelay(160, 260);
+    return useAppStore.getState().createBubbleGroupChat(groupChat);
+  },
+
+  async sendGroupMessage(groupId, message) {
+    useAppStore.getState().sendBubbleGroupMessage(groupId, message);
+  },
+
+  async markGroupRead(groupId) {
+    useAppStore.getState().markBubbleGroupRead(groupId);
+  },
+
+  async addGroupMember(groupId, member) {
+    useAppStore.getState().addBubbleGroupMember(groupId, member);
+  },
+
+  async removeGroupMember(groupId, memberId) {
+    useAppStore.getState().removeBubbleGroupMember(groupId, memberId);
   },
 };

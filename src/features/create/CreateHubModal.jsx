@@ -42,9 +42,11 @@ export function CreateHubModal({
   open,
   onClose,
   initialMode = 'post',
+  isBuzzPost = false,
   onPublished,
 }) {
   const fileInputRef = useRef(null);
+  const submittingRef = useRef(false);
   const showToast = useToastStore((s) => s.showToast);
   const currentUser = useAppStore((s) => s.currentUser);
   const session = useAppStore((s) => s.session);
@@ -111,6 +113,8 @@ export function CreateHubModal({
       return;
     }
 
+    if (submittingRef.current || submitting) return;
+    submittingRef.current = true;
     setSubmitting(true);
     stopActiveAudio();
 
@@ -158,22 +162,24 @@ export function CreateHubModal({
           videoUrl: mediaIsVideo ? mediaUri : undefined,
           allowDownload: true,
           allowComments: true,
-          isTrendingBuzz: false,
+          isTrendingBuzz: Boolean(isBuzzPost),
           likesCount: 0,
           buzzesCount: 0,
           commentsCount: 0,
           sharesCount: 0,
           bookmarksCount: 0,
-          tags: parsedTags.length > 0 ? parsedTags : ['#HiHubble'],
+          tags: parsedTags.length > 0 ? parsedTags : isBuzzPost ? ['#Buzz', '#HiHubble'] : ['#HiHubble'],
           music: selectedMusic || undefined,
           comments: [],
           isUserCreated: true,
         };
         await postService.createPost(newPost);
         showToast(
-          selectedMusic
-            ? `Hub posted with "${selectedMusic.title}"!`
-            : 'Hub published to feed!',
+          isBuzzPost
+            ? 'Buzz post published!'
+            : selectedMusic
+              ? `Hub posted with "${selectedMusic.title}"!`
+              : 'Hub published to feed!',
           'success'
         );
         onPublished?.('post');
@@ -184,6 +190,7 @@ export function CreateHubModal({
     } catch {
       showToast('Could not publish right now', 'error');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -200,11 +207,19 @@ export function CreateHubModal({
           stopActiveAudio();
           onClose();
         }}
-        title={mode === 'story' ? 'Create Story' : 'Create Post'}
+        title={
+          mode === 'story'
+            ? 'Create Story'
+            : isBuzzPost
+              ? 'Create Buzz Post'
+              : 'Create Post'
+        }
         subtitle={
           mode === 'story'
             ? 'Share a 24h photo or video story with an interactive music sticker'
-            : 'Share a photo or video Hub with optional music clip'
+            : isBuzzPost
+              ? 'Publish text, photos, or videos directly to the Buzz feed'
+              : 'Share a photo or video Hub with optional music clip'
         }
         maxWidthClass="md:max-w-lg"
       >
@@ -463,8 +478,12 @@ export function CreateHubModal({
             >
               Cancel
             </Button>
-            <Button type="submit" loading={submitting}>
-              {mode === 'story' ? 'Share Story' : 'Share Hub'}
+            <Button type="submit" loading={submitting} disabled={submitting}>
+              {mode === 'story'
+                ? 'Share Story'
+                : isBuzzPost
+                  ? 'Publish Buzz'
+                  : 'Share Hub'}
             </Button>
           </div>
         </form>

@@ -6,7 +6,6 @@ import {
   Home,
   MessagesSquare,
   Moon,
-  Music2,
   Plus,
   Search,
   Send,
@@ -40,7 +39,6 @@ export function AppShell({ children }) {
   const session = useAppStore((s) => s.session);
   const notifications = useAppStore((s) => s.notifications);
   const chats = useAppStore((s) => s.chats);
-  const concerts = useAppStore((s) => s.concerts);
 
   const [createSheetOpen, setCreateSheetOpen] = useState(false);
   const [createMode, setCreateMode] = useState('post');
@@ -48,7 +46,6 @@ export function AppShell({ children }) {
 
   const unreadAlerts = (notifications || []).filter((n) => n?.isUnread).length;
   const unreadDms = (chats || []).reduce((sum, c) => sum + (c?.unreadCount || 0), 0);
-  const liveConcertCount = (concerts || []).filter((c) => c?.status === 'live').length;
 
   const sidebarItems = [
     {
@@ -73,14 +70,6 @@ export function AppShell({ children }) {
       icon: MessagesSquare,
       gradient: 'linear-gradient(135deg, #9FA8FF 0%, #5E60CE 100%)',
       shadow: 'shadow-[0_3px_10px_rgba(94,96,206,0.35)]',
-    },
-    {
-      to: '/jam',
-      label: 'Jam',
-      icon: Music2,
-      badgeCount: liveConcertCount,
-      gradient: 'linear-gradient(135deg, #C084FC 0%, #EC4899 100%)',
-      shadow: 'shadow-[0_3px_10px_rgba(236,72,153,0.32)]',
     },
     {
       to: '/chats',
@@ -142,14 +131,6 @@ export function AppShell({ children }) {
 
   const rightMobileTabs = [
     {
-      to: '/jam',
-      label: 'Jam',
-      icon: Music2,
-      badge: liveConcertCount,
-      gradient: 'linear-gradient(135deg, #C084FC 0%, #EC4899 100%)',
-      shadow: 'shadow-[0_3px_10px_rgba(236,72,153,0.32)]',
-    },
-    {
       to: '/chats',
       label: 'DMs',
       isDms: true,
@@ -175,7 +156,7 @@ export function AppShell({ children }) {
 
   return (
     <div className="relative min-h-screen text-hubble-textBody dark:text-cosmic-muted">
-      <BackgroundDecorations staticMode={location.pathname === '/jam'} />
+      <BackgroundDecorations />
 
       {/* Mobile Top Header (<768px) */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-hubble-purpleBorder/80 bg-white/95 px-4 backdrop-blur-md dark:border-cosmic-border dark:bg-cosmic-bg/90 md:hidden">
