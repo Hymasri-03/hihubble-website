@@ -16,7 +16,7 @@ export const MOCK_TRENDING_VIBES = [
   {
     id: 'vibe-3',
     tag: '#SoundtrackVibes',
-    category: 'Trending Audio · Posts & Stories',
+    category: 'Trending Audio · Hubbs & Stories',
     postsCountLabel: '12.9K Buzzes',
     moodId: 'chill',
   },

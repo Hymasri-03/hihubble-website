@@ -14,7 +14,7 @@ export function Skeleton({ className }) {
 
 export function FeedCardSkeleton() {
   return (
-    <div className="hubble-card p-4 space-y-3" aria-label="Loading post">
+    <div className="hubble-card p-4 space-y-3" aria-label="Loading hubb">
       <div className="flex items-center gap-3">
         <Skeleton className="h-11 w-11 rounded-full" />
         <div className="flex-1 space-y-2">

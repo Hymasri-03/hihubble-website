@@ -40,6 +40,7 @@ export const profileService = {
       currentUser,
       userDirectory = {},
       posts = [],
+      notifications = [],
       followedAuthors = {},
       hubbedByUsers = [],
     } = state;
@@ -78,6 +79,33 @@ export const profileService = {
         ) ||
         directoryList.find((u) => (u?.name || '').toLowerCase() === lower) ||
         null;
+
+      if (!matched && Array.isArray(notifications) && notifications.length > 0) {
+        const notifSender = notifications.find(
+          (n) =>
+            (n?.senderId || '').toLowerCase() === lower ||
+            (n?.userId || '').toLowerCase() === lower ||
+            (n?.username || '').replace(/^@/, '').toLowerCase() === cleanLower ||
+            (n?.displayName || '').toLowerCase() === lower
+        );
+        if (notifSender) {
+          const senderName =
+            notifSender.displayName || (notifSender.username || '').replace(/^@/, '') || decoded;
+          matched = {
+            id:
+              notifSender.senderId ||
+              notifSender.userId ||
+              `usr_${senderName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+            name: senderName,
+            handle:
+              notifSender.username || `@${senderName.toLowerCase().replace(/[^a-z0-9]+/g, '')}`,
+            avatar: notifSender.avatar || '',
+            isVerified: false,
+            roleBadge: 'Hubber on Hi-Hubble',
+            joinedDate: 'Joined Sep 2026',
+          };
+        }
+      }
     }
 
     if (!matched) return null;

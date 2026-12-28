@@ -121,7 +121,7 @@ export function MusicPickerModal({
         stopActiveAudio();
         onClose();
       }}
-      title={mode === 'story' ? 'Add Music to Story' : 'Add Music to Post'}
+      title={mode === 'story' ? 'Add Music to Story' : 'Add Music to Hubb'}
       subtitle="Search the library, preview audio, and choose your preferred clip portion"
       maxWidthClass="md:max-w-xl"
     >

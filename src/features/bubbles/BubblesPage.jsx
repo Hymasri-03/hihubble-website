@@ -316,7 +316,7 @@ function BubblePostCard({
           <button
             type="button"
             onClick={() => onVotePost(post.id, 'up')}
-            aria-label="Upvote post"
+            aria-label="Upvote hubb"
             aria-pressed={userVote === 'up'}
             className={`focus-ring inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold transition ${
               userVote === 'up'
@@ -338,7 +338,7 @@ function BubblePostCard({
           <button
             type="button"
             onClick={() => onVotePost(post.id, 'down')}
-            aria-label="Downvote post"
+            aria-label="Downvote hubb"
             aria-pressed={userVote === 'down'}
             className={`focus-ring inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold transition ${
               userVote === 'down'
@@ -740,7 +740,7 @@ export default function BubblesPage() {
       return (
         <EmptyState
           icon={<MessagesSquare className="h-7 w-7" />}
-          title="Post not found"
+          title="Hubb not found"
           description="This Bubble discussion may have been removed."
           actionLabel="Back to Bubbles"
           onAction={() => navigate('/bubbles')}
@@ -801,7 +801,7 @@ export default function BubblesPage() {
               aria-label="Write a comment"
             />
             <Button type="submit" size="sm" leftIcon={<Send className="h-3.5 w-3.5" />}>
-              Post
+              Hubb
             </Button>
           </form>
 
@@ -979,7 +979,7 @@ export default function BubblesPage() {
                     setNewPostOpen(true);
                   }}
                 >
-                  + New Post
+                  + New Hubb
                 </Button>
               )}
               <Button
@@ -1099,7 +1099,7 @@ export default function BubblesPage() {
                           <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
                             {member.handle}
                             {member.postsCount > 0 || member.commentsCount > 0
-                              ? ` · ${member.postsCount} ${member.postsCount === 1 ? 'post' : 'posts'} · ${member.commentsCount} ${member.commentsCount === 1 ? 'comment' : 'comments'}`
+                              ? ` · ${member.postsCount} ${member.postsCount === 1 ? 'hubb' : 'hubbs'} · ${member.commentsCount} ${member.commentsCount === 1 ? 'comment' : 'comments'}`
                               : ''}
                           </p>
                         </div>
@@ -1122,7 +1122,7 @@ export default function BubblesPage() {
               </h2>
               <span className="text-xs font-medium text-hubble-textMuted dark:text-cosmic-muted">
                 {communityPosts.length}{' '}
-                {communityPosts.length === 1 ? 'post' : 'posts'}
+                {communityPosts.length === 1 ? 'hubb' : 'hubbs'}
               </span>
             </div>
             {communityPosts.length === 0 ? (
@@ -1130,7 +1130,7 @@ export default function BubblesPage() {
                 icon={<MessagesSquare className="h-7 w-7" />}
                 title="No discussions yet"
                 description={`Be the first to start a conversation in ${community.name}.`}
-                actionLabel="+ New Post"
+                actionLabel="+ New Hubb"
                 onAction={() => {
                   if (guardGuestWrite()) return;
                   setNewPostOpen(true);
@@ -1163,7 +1163,7 @@ export default function BubblesPage() {
         <AdaptiveModal
           open={newPostOpen}
           onClose={() => setNewPostOpen(false)}
-          title={`Post in ${community.name}`}
+          title={`Hubb in ${community.name}`}
           subtitle="Visible to all members of this Bubble"
         >
           <form onSubmit={handleCreateCommunityPost} className="space-y-3.5">
@@ -1227,7 +1227,7 @@ export default function BubblesPage() {
                 Cancel
               </Button>
               <Button type="submit" size="sm" loading={creatingPost}>
-                Publish Post
+                Publish Hubb
               </Button>
             </div>
           </form>

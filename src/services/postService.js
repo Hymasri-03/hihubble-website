@@ -77,9 +77,12 @@ export const postService = {
     return !wasLiked;
   },
 
-  async sharePost(postId) {
-    useAppStore.getState().incrementSharePost(postId);
-    const updated = useAppStore.getState().posts.find((p) => p.id === postId);
+  async sharePost(postId, shareEventId = null) {
+    useAppStore.getState().incrementSharePost(postId, shareEventId);
+    const state = useAppStore.getState();
+    const updated =
+      (state.posts || []).find((p) => p.id === postId) ||
+      (state.hubclips || []).find((c) => c.id === postId);
     return updated?.sharesCount ?? 0;
   },
 

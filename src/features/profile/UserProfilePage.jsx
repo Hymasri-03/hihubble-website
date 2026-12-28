@@ -358,7 +358,7 @@ export default function UserProfilePage() {
                 {formatCompactCount(userPosts.length)}
               </p>
               <p className="text-[11px] font-semibold text-hubble-textMuted dark:text-cosmic-muted">
-                Posts
+                Hubbs
               </p>
             </button>
 
@@ -413,7 +413,7 @@ export default function UserProfilePage() {
               }`}
             >
               <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
-              Posts ({userPosts.length})
+              Hubbs ({userPosts.length})
             </button>
             <button
               type="button"
@@ -443,8 +443,8 @@ export default function UserProfilePage() {
               <ImageIcon className="h-7 w-7" />
             )
           }
-          title={activeTab === 'buzz' ? 'No Buzz posts or replies yet' : 'No posts shared yet'}
-          description={`${user.name} hasn't shared any ${activeTab === 'buzz' ? 'Buzz posts or replies' : 'posts'} yet.`}
+          title={activeTab === 'buzz' ? 'No Buzz hubbs or replies yet' : 'No hubbs shared yet'}
+          description={`${user.name} hasn't shared any ${activeTab === 'buzz' ? 'Buzz hubbs or replies' : 'hubbs'} yet.`}
         />
       ) : (
         <div className="space-y-3">
@@ -498,7 +498,7 @@ export default function UserProfilePage() {
                       e.stopPropagation();
                       setMenuPost(post);
                     }}
-                    aria-label="Post options"
+                    aria-label="Hubb options"
                     className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
                   >
                     <MoreVertical className="h-4 w-4" aria-hidden="true" />
@@ -602,7 +602,7 @@ export default function UserProfilePage() {
 
           {activeModalUsers.length === 0 ? (
             <p className="py-6 text-center text-xs text-hubble-textMuted dark:text-cosmic-muted">
-              {listModalTab === 'hubs' ? 'Not following anyone yet.' : 'No Hubbers yet.'}
+              {listModalTab === 'hubs' ? 'No Hubs yet.' : 'No Hubbers yet.'}
             </p>
           ) : (
             <ul className="max-h-80 space-y-2.5 overflow-y-auto pr-1">

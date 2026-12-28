@@ -27,6 +27,7 @@ import {
   UserCheck,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -91,7 +92,7 @@ function FloatingLoveHearts({ large = false }) {
 
 const FEED_TABS = [
   { id: 'for-you', label: 'For you' },
-  { id: 'following', label: 'Hubber' },
+  { id: 'following', label: 'Hubs' },
   { id: 'buzz', label: 'Buzz' },
 ];
 
@@ -107,7 +108,7 @@ const SECTION_META = {
     title: 'Home',
     subtitle: 'Discover Hubs, stories, and trending Buzz across HiHubble',
     emptyTitle: 'No hubs shared yet.',
-    emptyDescription: 'Capture a moment or post an update to share with your hubbers!',
+    emptyDescription: 'Capture a moment or hubb an update to share with your hubbers!',
     emptyCta: '+ Create First Hub',
     icon: Camera,
   },
@@ -163,7 +164,7 @@ const SECTION_META = {
     title: 'Profile',
     subtitle: 'Hubs, Hubclips, Saved, Hubbing & Hubbers',
     emptyTitle: 'No hubs shared yet.',
-    emptyDescription: 'Capture a moment or post an update to share with your Hubbing!',
+    emptyDescription: 'Capture a moment or hubb an update to share with your Hubbers!',
     emptyCta: '+ Create First Hub',
     icon: User,
   },
@@ -264,9 +265,99 @@ export default function PhaseRouteView({ section }) {
   const [sharePostId, setSharePostId] = useState(null);
   const [shareClipId, setShareClipId] = useState(null);
   const [menuPostId, setMenuPostId] = useState(null);
+  const [homeVideoMuted, setHomeVideoMuted] = useState(true);
+  const [fullscreenVideo, setFullscreenVideo] = useState(null);
+  const [fullscreenVideoError, setFullscreenVideoError] = useState(false);
 
   const lastTapRef = useRef({ postId: null, time: 0 });
   const heartTimerRef = useRef(null);
+  const homeVideoRefs = useRef({});
+  const fullscreenVideoRef = useRef(null);
+
+  const openFullscreenHomeVideo = useCallback((post) => {
+    if (!post?.videoUrl) return;
+    const inlineVid = homeVideoRefs.current[post.id];
+    const startTime =
+      inlineVid && Number.isFinite(inlineVid.currentTime) ? inlineVid.currentTime : 0;
+
+    // Pause all inline Home videos to prevent multiple simultaneous playback instances
+    Object.values(homeVideoRefs.current).forEach((vid) => {
+      if (vid && !vid.paused) {
+        try {
+          vid.pause();
+        } catch {
+          // Ignore pause errors
+        }
+      }
+    });
+
+    setFullscreenVideoError(false);
+    setFullscreenVideo({
+      postId: post.id,
+      videoUrl: post.videoUrl,
+      poster: post.mediaUri || '',
+      caption: post.caption || '',
+      startTime,
+    });
+  }, []);
+
+  const closeFullscreenHomeVideo = useCallback(() => {
+    setFullscreenVideo((current) => {
+      if (!current) return null;
+      const fsVid = fullscreenVideoRef.current;
+      const resumeTime =
+        fsVid && Number.isFinite(fsVid.currentTime) ? fsVid.currentTime : current.startTime || 0;
+      if (fsVid) {
+        try {
+          fsVid.pause();
+        } catch {
+          // Ignore pause errors
+        }
+      }
+
+      const inlineVid = homeVideoRefs.current[current.postId];
+      if (inlineVid) {
+        try {
+          if (Number.isFinite(resumeTime)) {
+            inlineVid.currentTime = resumeTime;
+          }
+          const playPromise = inlineVid.play();
+          if (playPromise && typeof playPromise.catch === 'function') {
+            playPromise.catch(() => {});
+          }
+        } catch {
+          // Ignore resume errors
+        }
+      }
+      return null;
+    });
+    setFullscreenVideoError(false);
+  }, []);
+
+  useEffect(() => {
+    if (!fullscreenVideo) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        closeFullscreenHomeVideo();
+      }
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [fullscreenVideo, closeFullscreenHomeVideo]);
+
+  useEffect(() => {
+    if (fullscreenVideoRef.current) {
+      fullscreenVideoRef.current.muted = homeVideoMuted;
+    }
+    Object.values(homeVideoRefs.current).forEach((vid) => {
+      if (vid) vid.muted = homeVideoMuted;
+    });
+  }, [homeVideoMuted]);
 
   const meta = SECTION_META[section] || SECTION_META.home;
   const Icon = meta.icon;
@@ -542,7 +633,7 @@ export default function PhaseRouteView({ section }) {
         await postService.addComment(commentsPostId, newComment);
       }
     } catch {
-      showToast('Could not post comment', 'error');
+      showToast('Could not hubb comment', 'error');
     }
   };
 
@@ -564,14 +655,14 @@ export default function PhaseRouteView({ section }) {
       showToast(
         method === 'dm'
           ? 'Link copied — paste in DMs to share!'
-          : 'Post link shared!',
+          : 'Hubb link shared!',
         'success'
       );
     } catch (err) {
       if (err?.name !== 'AbortError') {
         await postService.sharePost(post.id);
         setSharePostId(null);
-        showToast('Post shared!', 'success');
+        showToast('Hubb shared!', 'success');
       }
     }
   };
@@ -817,14 +908,14 @@ export default function PhaseRouteView({ section }) {
             <EmptyState
               icon={<Camera className="h-7 w-7" />}
               title={
-                feedTab === 'following' ? 'No Hubbers yet.' : meta.emptyTitle
+                feedTab === 'following' ? 'No Hubs yet.' : meta.emptyTitle
               }
               description={
                 feedTab === 'following'
                   ? 'Connect with friends and creators to see their cosmic updates here!'
                   : meta.emptyDescription
               }
-              actionLabel={feedTab === 'following' ? '+ Discover Hubbers' : meta.emptyCta}
+              actionLabel={feedTab === 'following' ? '+ Discover Hubs' : meta.emptyCta}
               onAction={() => {
                 if (feedTab === 'following') {
                   handleSwitchFeedTab('for-you');
@@ -888,7 +979,7 @@ export default function PhaseRouteView({ section }) {
                         e.stopPropagation();
                         setMenuPostId(post.id);
                       }}
-                      aria-label="Post options"
+                      aria-label="Hubb options"
                       className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
                     >
                       <MoreVertical className="h-4 w-4" aria-hidden="true" />
@@ -915,13 +1006,46 @@ export default function PhaseRouteView({ section }) {
                       className="relative overflow-hidden rounded-2xl border border-hubble-purpleBorder/70 bg-cosmic-bg select-none dark:border-cosmic-border"
                     >
                       <video
+                        ref={(el) => {
+                          if (el) {
+                            homeVideoRefs.current[post.id] = el;
+                          } else {
+                            delete homeVideoRefs.current[post.id];
+                          }
+                        }}
                         src={post.videoUrl}
                         poster={post.mediaUri}
-                        controls
+                        autoPlay
+                        loop
                         playsInline
-                        muted
-                        className="max-h-96 w-full object-cover"
+                        muted={homeVideoMuted}
+                        disablePictureInPicture
+                        controlsList="nodownload noplaybackrate nofullscreen noremoteplayback"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openFullscreenHomeVideo(post);
+                        }}
+                        className="max-h-96 w-full cursor-pointer object-cover"
                       />
+
+                      {/* Fixed Top-Right Mute / Unmute Button */}
+                      <button
+                        type="button"
+                        aria-label={homeVideoMuted ? 'Unmute video' : 'Mute video'}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setHomeVideoMuted((m) => !m);
+                        }}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        onTouchEnd={(e) => e.stopPropagation()}
+                        className="focus-ring absolute right-3 top-3 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-md transition hover:bg-black/75"
+                      >
+                        {homeVideoMuted ? (
+                          <VolumeX className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <Volume2 className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </button>
 
                       {/* Double-Tap Love Hearts Animation */}
                       {heartBurst?.postId === post.id && heartBurst.source === 'doubletap' && (
@@ -944,7 +1068,7 @@ export default function PhaseRouteView({ section }) {
                       >
                         <button
                           type="button"
-                          aria-label={isLiked ? 'Unlike post' : 'Like post'}
+                          aria-label={isLiked ? 'Unlike hubb' : 'Like hubb'}
                           onClick={() => handleLikePost(post.id)}
                           className="focus-ring relative flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
                         >
@@ -980,7 +1104,7 @@ export default function PhaseRouteView({ section }) {
 
                         <button
                           type="button"
-                          aria-label="Share post"
+                          aria-label="Share hubb"
                           onClick={() => setSharePostId(post.id)}
                           className="focus-ring flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
                         >
@@ -992,7 +1116,7 @@ export default function PhaseRouteView({ section }) {
 
                         <button
                           type="button"
-                          aria-label={isSaved ? 'Remove bookmark' : 'Bookmark post'}
+                          aria-label={isSaved ? 'Remove bookmark' : 'Bookmark hubb'}
                           onClick={() => handleSavePost(post.id)}
                           className="focus-ring flex flex-col items-center rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
                         >
@@ -1041,7 +1165,7 @@ export default function PhaseRouteView({ section }) {
                       >
                         <button
                           type="button"
-                          aria-label={isLiked ? 'Unlike post' : 'Like post'}
+                          aria-label={isLiked ? 'Unlike hubb' : 'Like hubb'}
                           onClick={() => handleLikePost(post.id)}
                           className="focus-ring relative flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
                         >
@@ -1077,7 +1201,7 @@ export default function PhaseRouteView({ section }) {
 
                         <button
                           type="button"
-                          aria-label="Share post"
+                          aria-label="Share hubb"
                           onClick={() => setSharePostId(post.id)}
                           className="focus-ring flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
                         >
@@ -1089,7 +1213,7 @@ export default function PhaseRouteView({ section }) {
 
                         <button
                           type="button"
-                          aria-label={isSaved ? 'Remove bookmark' : 'Bookmark post'}
+                          aria-label={isSaved ? 'Remove bookmark' : 'Bookmark hubb'}
                           onClick={() => handleSavePost(post.id)}
                           className="focus-ring flex flex-col items-center rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
                         >
@@ -1300,7 +1424,6 @@ export default function PhaseRouteView({ section }) {
                       onClick={() => {
                         setSharePostId(null);
                         setShareClipId(activeClip.id);
-                        hubclipService.shareClip(activeClip.id);
                       }}
                       className="focus-ring flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
                     >
@@ -1532,14 +1655,20 @@ export default function PhaseRouteView({ section }) {
             </div>
             <ul className="divide-y divide-hubble-purpleBorder/60 dark:divide-cosmic-border">
               {notifications.map((item) => {
-                const openProfile = () =>
+                const openProfile = (e) => {
+                  e.stopPropagation();
                   navigate(
                     getUserProfilePath(
-                      { name: item.displayName || item.username, handle: item.username },
+                      {
+                        id: item.senderId || item.userId,
+                        name: item.displayName || item.username,
+                        handle: item.username,
+                      },
                       userDirectory,
                       currentUser
                     )
                   );
+                };
                 return (
                   <li key={item.id} className="flex items-center gap-3 py-3">
                     <button
@@ -1693,7 +1822,7 @@ export default function PhaseRouteView({ section }) {
                               e.stopPropagation();
                               setMenuPostId(post.id);
                             }}
-                            aria-label="Post options"
+                            aria-label="Hubb options"
                             className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
                           >
                             <MoreVertical className="h-4 w-4" aria-hidden="true" />
@@ -1789,7 +1918,7 @@ export default function PhaseRouteView({ section }) {
               <EmptyState
                 icon={<Camera className="h-7 w-7" />}
                 title="No hubs shared yet."
-                description="Capture a moment or post an update to share with your hubbers!"
+                description="Capture a moment or hubb an update to share with your hubbers!"
                 actionLabel="+ Create First Hub"
                 onAction={() => openComposer('post')}
               />
@@ -1874,7 +2003,7 @@ export default function PhaseRouteView({ section }) {
             <EmptyState
               icon={<Tag className="h-7 w-7" />}
               title="No tagged people yet."
-              description="Tag your friends and teammates in posts to highlight them here!"
+              description="Tag your friends and teammates in hubbs to highlight them here!"
               actionLabel="+ Tag Someone"
               onAction={() => navigate('/')}
             />
@@ -2090,7 +2219,7 @@ export default function PhaseRouteView({ section }) {
                   aria-label="Write a comment"
                 />
                 <Button type="submit" size="sm" leftIcon={<Send className="h-3.5 w-3.5" />}>
-                  Post
+                  Hubb
                 </Button>
               </form>
             </div>
@@ -2104,6 +2233,7 @@ export default function PhaseRouteView({ section }) {
         const shareTarget = shareClip
           ? {
               id: shareClip.id,
+              isHubClip: true,
               authorName: shareClip.author,
               handle: shareClip.handle,
               authorAvatar: shareClip.avatar,
@@ -2126,6 +2256,102 @@ export default function PhaseRouteView({ section }) {
         post={storePosts.find((p) => p.id === menuPostId) || null}
         onClose={() => setMenuPostId(null)}
       />
+
+      {/* Full-Screen Home Page Video Viewer (No 3-dot menu, no zoom-out icon, fixed top-right mute) */}
+      {fullscreenVideo && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full-screen video viewer"
+          onClick={closeFullscreenHomeVideo}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black"
+        >
+          {/* Exit Full-Screen Button (Top-Left) */}
+          <button
+            type="button"
+            aria-label="Exit full screen"
+            onClick={(e) => {
+              e.stopPropagation();
+              closeFullscreenHomeVideo();
+            }}
+            className="focus-ring fixed left-4 top-4 z-50 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition hover:bg-black/80"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+
+          {/* Fixed Top-Right Mute / Unmute Button */}
+          <button
+            type="button"
+            aria-label={homeVideoMuted ? 'Unmute video' : 'Mute video'}
+            onClick={(e) => {
+              e.stopPropagation();
+              setHomeVideoMuted((m) => !m);
+            }}
+            className="focus-ring fixed right-4 top-4 z-50 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-md transition hover:bg-black/80"
+          >
+            {homeVideoMuted ? (
+              <VolumeX className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <Volume2 className="h-5 w-5" aria-hidden="true" />
+            )}
+          </button>
+
+          {fullscreenVideoError ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mx-4 max-w-sm rounded-2xl border border-white/15 bg-white/10 p-6 text-center text-white backdrop-blur-md"
+            >
+              <p className="text-sm font-semibold">Unable to play this video right now.</p>
+              <div className="mt-4 flex items-center justify-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setFullscreenVideoError(false)}
+                >
+                  Retry
+                </Button>
+                <Button size="sm" onClick={closeFullscreenHomeVideo}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <video
+              ref={fullscreenVideoRef}
+              key={fullscreenVideo.postId}
+              src={fullscreenVideo.videoUrl}
+              poster={fullscreenVideo.poster || undefined}
+              autoPlay
+              loop
+              playsInline
+              muted={homeVideoMuted}
+              disablePictureInPicture
+              controlsList="nodownload noplaybackrate nofullscreen noremoteplayback"
+              onClick={(e) => e.stopPropagation()}
+              onLoadedMetadata={(e) => {
+                const vid = e.currentTarget;
+                if (
+                  fullscreenVideo.startTime > 0 &&
+                  Number.isFinite(vid.duration) &&
+                  fullscreenVideo.startTime < vid.duration
+                ) {
+                  try {
+                    vid.currentTime = fullscreenVideo.startTime;
+                  } catch {
+                    // Ignore seek errors
+                  }
+                }
+                const p = vid.play();
+                if (p && typeof p.catch === 'function') {
+                  p.catch(() => {});
+                }
+              }}
+              onError={() => setFullscreenVideoError(true)}
+              className="h-full w-full object-contain"
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

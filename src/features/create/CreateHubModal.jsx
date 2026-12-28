@@ -91,7 +91,7 @@ export function CreateHubModal({
     e.preventDefault();
 
     if (!session || session.isGuest) {
-      showToast('Guest mode is read-only', 'error', 'Sign in to publish posts or stories.');
+      showToast('Guest mode is read-only', 'error', 'Sign in to publish hubbs or stories.');
       return;
     }
 
@@ -176,10 +176,10 @@ export function CreateHubModal({
         await postService.createPost(newPost);
         showToast(
           isBuzzPost
-            ? 'Buzz post published!'
+            ? 'Buzz hubb published!'
             : selectedMusic
-              ? `Hub posted with "${selectedMusic.title}"!`
-              : 'Hub published to feed!',
+              ? `Hubb published with "${selectedMusic.title}"!`
+              : 'Hubb published to feed!',
           'success'
         );
         onPublished?.('post');
@@ -211,15 +211,15 @@ export function CreateHubModal({
           mode === 'story'
             ? 'Create Story'
             : isBuzzPost
-              ? 'Create Buzz Post'
-              : 'Create Post'
+              ? 'Create Buzz Hubb'
+              : 'Create Hubb'
         }
         subtitle={
           mode === 'story'
             ? 'Share a 24h photo or video story with an interactive music sticker'
             : isBuzzPost
               ? 'Publish text, photos, or videos directly to the Buzz feed'
-              : 'Share a photo or video Hub with optional music clip'
+              : 'Share a photo or video Hubb with optional music clip'
         }
         maxWidthClass="md:max-w-lg"
       >
@@ -245,7 +245,7 @@ export function CreateHubModal({
               }`}
             >
               <Camera className="h-3.5 w-3.5" aria-hidden="true" />
-              Create Post
+              Create Hubb
             </button>
             <button
               type="button"
@@ -483,7 +483,7 @@ export function CreateHubModal({
                 ? 'Share Story'
                 : isBuzzPost
                   ? 'Publish Buzz'
-                  : 'Share Hub'}
+                  : 'Share Hubb'}
             </Button>
           </div>
         </form>

@@ -328,7 +328,7 @@ export function BuzzFeedView({
 
   const handlePublishBuzz = async (e) => {
     e.preventDefault();
-    if (guardGuestWrite('publish Buzz posts')) return;
+    if (guardGuestWrite('publish Buzz hubbs')) return;
     if (submittingRef.current || publishing) return;
 
     const cleanText = composerText.trim();
@@ -403,7 +403,7 @@ export function BuzzFeedView({
       setPollOptions(['', '']);
       setComposerError('');
     } catch {
-      setComposerError('Could not publish your Buzz post. Please try again.');
+      setComposerError('Could not publish your Buzz hubb. Please try again.');
     } finally {
       submittingRef.current = false;
       setPublishing(false);
@@ -412,12 +412,12 @@ export function BuzzFeedView({
 
   const handlePublishQuote = async (e) => {
     e.preventDefault();
-    if (!quotePost || guardGuestWrite('quote posts')) return;
+    if (!quotePost || guardGuestWrite('quote hubbs')) return;
     if (quoteSubmittingRef.current || publishingQuote) return;
 
     const cleanNote = quoteText.trim();
     if (!cleanNote) {
-      showToast('Add a message to quote this post', 'error');
+      showToast('Add a message to quote this hubb', 'error');
       return;
     }
 
@@ -463,7 +463,7 @@ export function BuzzFeedView({
       setQuotePost(null);
       setQuoteText('');
     } catch {
-      showToast('Could not publish quote post', 'error');
+      showToast('Could not publish quote hubb', 'error');
     } finally {
       quoteSubmittingRef.current = false;
       setPublishingQuote(false);
@@ -477,7 +477,7 @@ export function BuzzFeedView({
 
   const handleSendThreadedReply = async (e) => {
     e.preventDefault();
-    if (!activeReplyPost || guardGuestWrite('reply to Buzz posts')) return;
+    if (!activeReplyPost || guardGuestWrite('reply to Buzz hubbs')) return;
     if (replySubmittingRef.current || sendingReply) return;
 
     const cleanText = replyDraft.trim();
@@ -502,7 +502,7 @@ export function BuzzFeedView({
       setReplyDraft('');
       setReplyingTo(null);
     } catch {
-      showToast('Could not post reply', 'error');
+      showToast('Could not hubb reply', 'error');
     } finally {
       replySubmittingRef.current = false;
       setSendingReply(false);
@@ -599,7 +599,7 @@ export function BuzzFeedView({
 
               <button
                 type="button"
-                aria-label="Post options"
+                aria-label="Hubb options"
                 onClick={(e) => {
                   e.stopPropagation();
                   if (onOpenMenu) {
@@ -798,7 +798,7 @@ export function BuzzFeedView({
                     e.stopPropagation();
                     setRepostMenuPostId((prev) => (prev === post.id ? null : post.id));
                   }}
-                  aria-label="Repost or Quote"
+                  aria-label="Rehubb or Quote"
                   className={`focus-ring inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-hubble-purpleBg dark:hover:bg-cosmic-elevated ${
                     isBuzzed
                       ? 'text-emerald-600 dark:text-emerald-400'
@@ -823,20 +823,20 @@ export function BuzzFeedView({
                       className="focus-ring flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-hubble-textPrimary hover:bg-hubble-purpleBg dark:text-white dark:hover:bg-cosmic-elevated"
                     >
                       <Repeat2 className="h-3.5 w-3.5 text-emerald-600" />
-                      {isBuzzed ? 'Undo Repost' : 'Repost'}
+                      {isBuzzed ? 'Undo Rehubb' : 'Rehubb'}
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         setRepostMenuPostId(null);
-                        if (guardGuestWrite('quote posts')) return;
+                        if (guardGuestWrite('quote hubbs')) return;
                         setQuotePost(post);
                         setQuoteText('');
                       }}
                       className="focus-ring flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-bold text-hubble-textPrimary hover:bg-hubble-purpleBg dark:text-white dark:hover:bg-cosmic-elevated"
                     >
                       <Quote className="h-3.5 w-3.5 text-hubble-primary dark:text-cosmic-accent" />
-                      Quote Post
+                      Quote Hubb
                     </button>
                   </div>
                 )}
@@ -845,7 +845,7 @@ export function BuzzFeedView({
               <button
                 type="button"
                 onClick={() => onLikePost?.(post.id)}
-                aria-label={isLiked ? 'Unlike post' : 'Like post'}
+                aria-label={isLiked ? 'Unlike hubb' : 'Like hubb'}
                 className={`focus-ring inline-flex items-center gap-1.5 rounded-lg px-1.5 py-1 transition-colors hover:bg-rose-50 dark:hover:bg-cosmic-elevated ${
                   isLiked
                     ? 'text-hubble-accentPink'
@@ -931,7 +931,7 @@ export function BuzzFeedView({
                 : 'text-hubble-textPrimary hover:text-hubble-brandDeep dark:text-cosmic-accent'
             }`}
           >
-            Following
+            Hubs
           </button>
         </div>
 
@@ -945,7 +945,7 @@ export function BuzzFeedView({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search Buzz posts, @users, or #hashtags..."
+            placeholder="Search Buzz hubbs, @users, or #hashtags..."
             aria-label="Search Buzz"
             className="focus-ring w-full rounded-full border border-hubble-purpleBorder bg-hubble-inputBg py-2 pl-10 pr-9 text-xs text-hubble-textPrimary placeholder:text-hubble-placeholder dark:border-cosmic-border dark:bg-cosmic-elevated dark:text-white sm:text-sm"
           />
@@ -1039,7 +1039,7 @@ export function BuzzFeedView({
                         prev.map((v, i) => (i === idx ? e.target.value : v))
                       )
                     }
-                    placeholder={`Add post ${idx + 2} to thread...`}
+                    placeholder={`Add hubb ${idx + 2} to thread...`}
                     className="min-w-0 flex-1 resize-none rounded-xl border border-hubble-purpleBorder/70 bg-hubble-inputBg px-3 py-2 text-xs text-hubble-textPrimary placeholder:text-hubble-placeholder focus:border-hubble-primary focus:outline-none dark:border-cosmic-border dark:bg-cosmic-elevated dark:text-white"
                   />
                   <button
@@ -1301,7 +1301,7 @@ export function BuzzFeedView({
                 loading={publishing}
                 disabled={publishing}
               >
-                Post Buzz
+                Hubb Buzz
               </Button>
             </div>
           </div>
@@ -1314,10 +1314,10 @@ export function BuzzFeedView({
           icon={<Sparkles className="h-7 w-7" />}
           title={
             activeHashtag || searchQuery
-              ? 'No matching Buzz posts'
+              ? 'No matching Buzz hubbs'
               : buzzTab === 'following'
                 ? 'No Buzz from people you Hub yet'
-                : 'No Buzz posts yet'
+                : 'No Buzz hubbs yet'
           }
           description={
             activeHashtag || searchQuery
@@ -1459,7 +1459,7 @@ export function BuzzFeedView({
           setQuotePost(null);
           setQuoteText('');
         }}
-        title="Quote Buzz Post"
+        title="Quote Buzz Hubb"
         maxWidthClass="md:max-w-md"
       >
         {quotePost && (() => {
@@ -1690,7 +1690,7 @@ export function BuzzFeedView({
                     placeholder={
                       replyingTo
                         ? `Reply to ${replyingTo.authorHandle}...`
-                        : 'Post your reply...'
+                        : 'Hubb your reply...'
                     }
                     className="focus-ring min-w-0 flex-1 rounded-full border border-hubble-purpleBorder bg-hubble-inputBg px-3.5 py-2 text-xs text-hubble-textPrimary placeholder:text-hubble-placeholder dark:border-cosmic-border dark:bg-cosmic-elevated dark:text-white"
                   />
