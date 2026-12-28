@@ -45,8 +45,8 @@ function formatCompactDuration(seconds = 0) {
 
 const FAQ_ITEMS = [
   {
-    q: 'How do I add music to Posts and Stories?',
-    a: 'Tap Create Hub, New Post, or Add Story, then press Add Music to search songs, preview audio, choose a specific clip section, and pick a sticker style for Stories.',
+    q: 'How do I add music to Hubbs and Stories?',
+    a: 'Tap Create Hub, New Hubb, or Add Story, then press Add Music to search songs, preview audio, choose a specific clip section, and pick a sticker style for Stories.',
   },
   {
     q: 'What are Hubbing and Hubbers?',
@@ -289,18 +289,18 @@ export function SettingsModal({
             <MessageCircle className="h-4 w-4" />
           </span>
           <div className="min-w-0">
-            <p className="text-sm font-bold text-[#1E1438] dark:text-white">Post Comments</p>
+            <p className="text-sm font-bold text-[#1E1438] dark:text-white">Hubb Comments</p>
             <p className="text-xs text-hubble-textMuted dark:text-cosmic-muted">
               {settings.allowComments
-                ? 'ON — Comments enabled for posts (editable per post)'
-                : 'OFF — Comments disabled for posts by default'}
+                ? 'ON — Comments enabled for hubbs (editable per hubb)'
+                : 'OFF — Comments disabled for hubbs by default'}
             </p>
           </div>
         </div>
         <Switch
           checked={Boolean(settings.allowComments)}
-          onChange={(v) => handleSettingToggle('allowComments', v, 'Post Comments')}
-          label="Toggle Post Comments"
+          onChange={(v) => handleSettingToggle('allowComments', v, 'Hubb Comments')}
+          label="Toggle Hubb Comments"
         />
       </div>
 
@@ -369,14 +369,14 @@ export function SettingsModal({
           id: 'archive',
           icon: Archive,
           title: 'Archive',
-          subtitle: `Manage archived posts, reels & stories (${archivedItems.length})`,
+          subtitle: `Manage archived hubbs, reels & stories (${archivedItems.length})`,
           onClick: () => setSubScreen('archive'),
         },
         {
           id: 'activity',
           icon: Activity,
           title: 'Your Activity',
-          subtitle: `Likes (${activityStats.likes}), comments (${activityStats.comments}), posts & history`,
+          subtitle: `Likes (${activityStats.likes}), comments (${activityStats.comments}), hubbs & history`,
           onClick: () => setSubScreen('activity'),
         },
         {
@@ -564,7 +564,7 @@ export function SettingsModal({
         <EmptyState
           icon={<Archive className="h-7 w-7" />}
           title="No archived items."
-          description="Archived posts, reels, and stories will appear here."
+          description="Archived hubbs, reels, and stories will appear here."
         />
       ) : (
         <div className="space-y-3">
@@ -622,7 +622,7 @@ export function SettingsModal({
             {[
               { label: 'Likes', val: activityStats.likes },
               { label: 'Comments', val: activityStats.comments },
-              { label: 'Posts', val: activityStats.posts },
+              { label: 'Hubbs', val: activityStats.posts },
             ].map((s) => (
               <div
                 key={s.label}
@@ -1048,7 +1048,7 @@ export function SettingsModal({
           {subScreen === 'privacy' ? 'Hi-Hubble Privacy Policy' : 'Hi-Hubble Terms & Community Standards'}
         </p>
         <p>
-          All preferences, posts, stories, music clips, and interactions in Hi-Hubble Web are stored
+          All preferences, hubbs, stories, music clips, and interactions in Hi-Hubble Web are stored
           locally in your browser via persisted Zustand state. No external backend or third-party
           tracking is active.
         </p>

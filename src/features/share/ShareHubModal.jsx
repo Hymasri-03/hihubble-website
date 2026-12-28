@@ -9,7 +9,7 @@ import {
   Send,
   X,
 } from 'lucide-react';
-import { chatService, postService, storyService } from '@/services';
+import { chatService, hubclipService, postService, storyService } from '@/services';
 import { useAppStore, useToastStore } from '@/store';
 import { Avatar } from '@/components/ui';
 import { resolveLiveAuthor } from '@/utils/authorProfile';
@@ -42,7 +42,9 @@ export function ShareHubModal({ post, onClose }) {
   const currentUser = useAppStore((s) => s.currentUser);
   const session = useAppStore((s) => s.session);
   const rawSavedPostIds = useAppStore((s) => s.savedPostIds);
+  const rawSavedClipIds = useAppStore((s) => s.savedClipIds);
   const savedPostIds = rawSavedPostIds || EMPTY_OBJECT;
+  const savedClipIds = rawSavedClipIds || EMPTY_OBJECT;
 
   const [sentChatIds, setSentChatIds] = useState({});
   const [selectedChatIds, setSelectedChatIds] = useState({});
@@ -81,7 +83,9 @@ export function ShareHubModal({ post, onClose }) {
   const liveAuthor = resolveLiveAuthor(post, currentUser, userDirectory);
   const postAuthorName = liveAuthor.name;
 
-  const isSaved = Boolean(savedPostIds[post.id]);
+  const isSaved = post.isHubClip
+    ? Boolean(savedClipIds[post.id])
+    : Boolean(savedPostIds[post.id]);
   const shareUrl = `${window.location.origin}/?post=${post.id}`;
   const shareText = `${postAuthorName}: ${post.caption || 'Check out this Hub on HiHubble!'}`;
 
@@ -142,9 +146,14 @@ export function ShareHubModal({ post, onClose }) {
     sendingChatIdsRef.current.add(chat.id);
     const msg = buildSharedMessage(chat.id, messageText);
 
+    const shareEventId = `share_dm_${post.id}_${chat.id}_${Date.now()}`;
     try {
       await chatService.sendMessage(chat.id, msg);
-      await postService.sharePost(post.id);
+      if (post.isHubClip) {
+        await hubclipService.shareClip(post.id, shareEventId);
+      } else {
+        await postService.sharePost(post.id, shareEventId);
+      }
       setSentChatIds((prev) => ({ ...prev, [chat.id]: true }));
       onCloseRef.current?.();
     } catch {
@@ -183,7 +192,12 @@ export function ShareHubModal({ post, onClose }) {
       }
 
       if (sentCount > 0) {
-        await postService.sharePost(post.id);
+        const shareEventId = `share_batch_${post.id}_${Date.now()}`;
+        if (post.isHubClip) {
+          await hubclipService.shareClip(post.id, shareEventId);
+        } else {
+          await postService.sharePost(post.id, shareEventId);
+        }
         setSelectedChatIds({});
         setMessageText('');
         onCloseRef.current?.();
@@ -200,7 +214,12 @@ export function ShareHubModal({ post, onClose }) {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(shareUrl);
       }
-      await postService.sharePost(post.id);
+      const shareEventId = `share_copy_${post.id}_${Date.now()}`;
+      if (post.isHubClip) {
+        await hubclipService.shareClip(post.id, shareEventId);
+      } else {
+        await postService.sharePost(post.id, shareEventId);
+      }
       showToast('Link copied to clipboard', 'success');
     } catch {
       showToast('Could not copy link', 'error');
@@ -248,7 +267,12 @@ export function ShareHubModal({ post, onClose }) {
           return;
         }
       }
-      await postService.sharePost(post.id);
+      const shareEventId = `share_ext_${platform}_${post.id}_${Date.now()}`;
+      if (post.isHubClip) {
+        await hubclipService.shareClip(post.id, shareEventId);
+      } else {
+        await postService.sharePost(post.id, shareEventId);
+      }
     } catch (err) {
       if (err?.name !== 'AbortError') {
         showToast('Could not share right now', 'error');
@@ -277,7 +301,12 @@ export function ShareHubModal({ post, onClose }) {
         music: post.music || null,
         location: post.location || null,
       });
-      await postService.sharePost(post.id);
+      const shareEventId = `share_story_${post.id}_${now}`;
+      if (post.isHubClip) {
+        await hubclipService.shareClip(post.id, shareEventId);
+      } else {
+        await postService.sharePost(post.id, shareEventId);
+      }
       showToast('Added to Your Story!', 'success');
       onClose();
     } catch {
@@ -288,7 +317,11 @@ export function ShareHubModal({ post, onClose }) {
   const handleToggleSave = async () => {
     if (guardGuestWrite()) return;
     try {
-      await postService.toggleBookmark(post.id);
+      if (post.isHubClip) {
+        await hubclipService.toggleSave(post.id);
+      } else {
+        await postService.toggleBookmark(post.id);
+      }
     } catch {
       showToast('Could not update bookmark', 'error');
     }
@@ -611,7 +644,7 @@ export function ShareHubModal({ post, onClose }) {
                     : 'h-4 w-4 text-hubble-primary dark:text-cosmic-accent'
                 }
               />
-              <span>{isSaved ? 'Saved' : 'Save Post'}</span>
+              <span>{isSaved ? 'Saved' : 'Save Hubb'}</span>
             </button>
           </section>
         </div>

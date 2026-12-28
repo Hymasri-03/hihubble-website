@@ -194,7 +194,7 @@ export function MascotMenuModal({ open, onClose, onOpenCreate }) {
                 </div>
                 <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
                   {!session
-                    ? 'Sign in to post, buzz & chat'
+                    ? 'Sign in to hubb, buzz & chat'
                     : session.isGuest
                       ? 'Read-only browsing session'
                       : `${currentUser.handle} · ${currentUser.email}`}

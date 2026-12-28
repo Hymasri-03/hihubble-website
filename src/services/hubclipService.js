@@ -13,8 +13,11 @@ export const hubclipService = {
   },
 
   async likeOnce(clipId) {
-    useAppStore.getState().likeClipOnce(clipId);
-    return true;
+    const wasLiked = Boolean(useAppStore.getState().likedClips?.[clipId]);
+    if (!wasLiked) {
+      useAppStore.getState().likeClipOnce(clipId);
+    }
+    return !wasLiked;
   },
 
   async toggleSave(clipId) {
@@ -27,7 +30,14 @@ export const hubclipService = {
     return comment;
   },
 
-  async shareClip(clipId) {
-    useAppStore.getState().incrementClipShare(clipId);
+  async deleteComment(clipId, commentId) {
+    useAppStore.getState().deleteClipComment(clipId, commentId);
+    return true;
+  },
+
+  async shareClip(clipId, shareEventId = null) {
+    useAppStore.getState().incrementClipShare(clipId, shareEventId);
+    const updated = (useAppStore.getState().hubclips || []).find((c) => c.id === clipId);
+    return updated?.sharesCount ?? 0;
   },
 };

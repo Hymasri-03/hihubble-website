@@ -863,7 +863,7 @@ export default function ShareHubbsPage() {
                     {locationSticker.name}
                   </p>
                   <p className="truncate text-[11px] text-[#6B7280] dark:text-cosmic-muted">
-                    Drag on post to position · Size {Math.round((locationSticker.scale ?? 1) * 100)}%
+                    Drag on hubb to position · Size {Math.round((locationSticker.scale ?? 1) * 100)}%
                   </p>
                 </div>
               </div>
@@ -1307,7 +1307,7 @@ export default function ShareHubbsPage() {
             scale: prev?.scale ?? 1,
           }));
           setLocationControlsActive(true);
-          showToast(`Added "${loc.name}" — drag or zoom on your post!`, 'success');
+          showToast(`Added "${loc.name}" — drag or zoom on your hubb!`, 'success');
         }}
       />
 

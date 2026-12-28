@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, MapPin, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, MapPin, X } from 'lucide-react';
 import { Avatar } from '@/components/ui';
 import { MusicBadge, stopActiveAudio } from '@/features/music';
 import { storyService } from '@/services';
 import { useAppStore } from '@/store';
 import { getUserProfilePath } from '@/utils/profileNav';
+import { filterStoryViewers, getStoryViewCount } from '@/utils/storyViewers';
 
 const IMAGE_STORY_DURATION_MS = 5000;
 
@@ -13,9 +14,11 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
   const navigate = useNavigate();
   const userDirectory = useAppStore((s) => s.userDirectory || {});
   const currentUser = useAppStore((s) => s.currentUser);
+  const storeStoryGroups = useAppStore((s) => s.storyGroups || []);
   // Store groupId + index atomically so changing user never renders a stale index frame
   const [cursor, setCursor] = useState({ groupId: null, index: 0 });
   const [progress, setProgress] = useState(0);
+  const [viewersOpen, setViewersOpen] = useState(false);
   const videoRef = useRef(null);
   const preloadedUrlsRef = useRef(new Set());
   const onCloseRef = useRef(onClose);
@@ -49,6 +52,7 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
     if (!group) return;
     setCursor((prev) => (prev.groupId === group.id ? prev : { groupId: group.id, index: 0 }));
     setProgress(0);
+    setViewersOpen(false);
   }, [group?.id]);
 
   // Cleanup audio only when modal closes / unmounts
@@ -61,7 +65,25 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
     };
   }, [Boolean(group)]);
 
-  const currentStory = group?.stories?.[index] ?? null;
+  const baseStory = group?.stories?.[index] ?? null;
+  const currentStory = useMemo(() => {
+    if (!baseStory) return null;
+    for (const g of storeStoryGroups) {
+      const live = (g?.stories || []).find((s) => s.id === baseStory.id);
+      if (live) return live;
+    }
+    return baseStory;
+  }, [baseStory, storeStoryGroups]);
+
+  const isOwnStory = Boolean(group?.isCurrentUser);
+  const visibleViewers = useMemo(
+    () => filterStoryViewers(currentStory?.viewers, currentUser, isOwnStory),
+    [currentStory?.viewers, currentUser, isOwnStory]
+  );
+  const storyViewCount = useMemo(
+    () => getStoryViewCount(currentStory, isOwnStory, currentUser),
+    [currentStory, isOwnStory, currentUser]
+  );
 
   // Preload upcoming story + next user's first story & avatar so transitions are instantaneous
   useEffect(() => {
@@ -144,11 +166,12 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
     if (!currentStory) return;
     storyService.markViewed(currentStory.id);
     setProgress(0);
+    setViewersOpen(false);
   }, [currentStory?.id]);
 
-  // Auto-advance timer & smooth progress bar for image stories
+  // Auto-advance timer & smooth progress bar for image stories (paused while viewers sheet is open)
   useEffect(() => {
-    if (!group || !currentStory || currentStory.isVideo) return;
+    if (!group || !currentStory || currentStory.isVideo || viewersOpen) return;
 
     let rafId = null;
     const startTime = performance.now();
@@ -168,24 +191,28 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
-  }, [group?.id, currentStory?.id, currentStory?.isVideo, goNext]);
+  }, [group?.id, currentStory?.id, currentStory?.isVideo, viewersOpen, goNext]);
 
   // Keyboard navigation
   useEffect(() => {
     if (!group) return;
     const handleKey = (e) => {
       if (e.key === 'Escape') {
+        if (viewersOpen) {
+          setViewersOpen(false);
+          return;
+        }
         stopActiveAudio();
         onCloseRef.current?.();
-      } else if (e.key === 'ArrowRight') {
+      } else if (!viewersOpen && e.key === 'ArrowRight') {
         goNext();
-      } else if (e.key === 'ArrowLeft') {
+      } else if (!viewersOpen && e.key === 'ArrowLeft') {
         goPrev();
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [group, goNext, goPrev]);
+  }, [group, viewersOpen, goNext, goPrev]);
 
   if (!group || !currentStory) return null;
 
@@ -268,10 +295,19 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
           <video
             ref={videoRef}
             src={currentStory.mediaUri}
-            controls
             autoPlay
             playsInline
             muted
+            disablePictureInPicture
+            controlsList="nodownload noplaybackrate noremoteplayback"
+            onClick={(e) => {
+              const vid = e.currentTarget;
+              if (vid.paused) {
+                vid.play().catch(() => {});
+              } else {
+                vid.pause();
+              }
+            }}
             onTimeUpdate={(e) => {
               const vid = e.currentTarget;
               if (vid.duration && Number.isFinite(vid.duration)) {
@@ -279,7 +315,7 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
               }
             }}
             onEnded={goNext}
-            className="h-full w-full object-cover"
+            className="h-full w-full cursor-pointer object-cover"
             style={{
               filter: currentStory.filterCss || undefined,
               transform: currentStory.transformCss || undefined,
@@ -385,7 +421,109 @@ export function StoryViewerModal({ group, groups = [], onSelectGroup, onClose })
               {currentStory.caption}
             </p>
           )}
+
+          {/* Story View Count & Viewers Sheet Trigger (only visible on your own story) */}
+          {isOwnStory && (
+            <div className="flex items-center justify-between pt-0.5">
+              <button
+                type="button"
+                onClick={() => setViewersOpen(true)}
+                aria-label={`View story viewers (${storyViewCount})`}
+                className="focus-ring inline-flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1 text-xs font-semibold text-white/95 backdrop-blur-sm transition hover:bg-black/65"
+              >
+                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{storyViewCount}</span>
+              </button>
+            </div>
+          )}
         </div>
+
+        {/* Story Viewers List Sheet (only on your own story; current user is strictly hidden) */}
+        {isOwnStory && viewersOpen && (
+          <div
+            role="region"
+            aria-label="Story viewers"
+            className="absolute inset-x-0 bottom-0 z-30 flex max-h-[65%] flex-col rounded-t-3xl border-t border-white/15 bg-white/95 text-hubble-textPrimary shadow-2xl backdrop-blur-md dark:bg-cosmic-surface/95 dark:text-white"
+          >
+            <div className="flex items-center justify-between border-b border-hubble-purpleBorder/70 px-4 py-3 dark:border-cosmic-border">
+              <div className="flex items-center gap-2">
+                <Eye className="h-4 w-4 text-hubble-primary dark:text-cosmic-accent" aria-hidden="true" />
+                <h3 className="font-display text-sm font-bold">
+                  Viewers ({storyViewCount})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewersOpen(false)}
+                aria-label="Close viewers list"
+                className="focus-ring flex h-7 w-7 items-center justify-center rounded-full text-hubble-textMuted hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-3 py-2.5">
+              {visibleViewers.length === 0 ? (
+                <p className="py-6 text-center text-xs text-hubble-textMuted dark:text-cosmic-muted">
+                  No viewers to display yet.
+                </p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {visibleViewers.map((viewer, vIdx) => {
+                    const vName = typeof viewer === 'string' ? viewer : viewer.name || viewer.displayName || 'User';
+                    const vHandle = typeof viewer === 'string' ? '' : viewer.handle || viewer.username || '';
+                    const vAvatar = typeof viewer === 'string' ? '' : viewer.avatar || viewer.avatarUrl || '';
+                    const vId = typeof viewer === 'string' ? '' : viewer.id || viewer.uid || viewer.userId || '';
+                    const vTime = typeof viewer === 'string' ? '' : viewer.viewedAt || '';
+                    return (
+                      <li key={vId || vHandle || `${vName}_${vIdx}`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const targetPath = getUserProfilePath(
+                              { id: vId, name: vName, handle: vHandle },
+                              userDirectory,
+                              currentUser
+                            );
+                            stopActiveAudio();
+                            setViewersOpen(false);
+                            onClose();
+                            navigate(targetPath);
+                          }}
+                          className="focus-ring flex w-full items-center justify-between gap-2.5 rounded-2xl px-2.5 py-2 text-left transition hover:bg-hubble-purpleBg/70 dark:hover:bg-cosmic-elevated"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <Avatar
+                              src={vAvatar}
+                              name={vName}
+                              size="sm"
+                              shape="rounded-square"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-bold text-hubble-textPrimary dark:text-white">
+                                {vName}
+                              </p>
+                              {vHandle && (
+                                <p className="truncate text-[11px] text-hubble-textMuted dark:text-cosmic-muted">
+                                  {vHandle}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          {vTime && (
+                            <span className="shrink-0 text-[10px] font-medium text-hubble-textMuted dark:text-cosmic-muted">
+                              {vTime}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

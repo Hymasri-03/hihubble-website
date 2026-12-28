@@ -9,6 +9,7 @@ import {
   Music,
   Play,
   Send,
+  Trash2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -19,6 +20,11 @@ import { ShareHubModal } from '@/features/share/ShareHubModal';
 import { formatCompactCount, getExactCommentCount } from '@/utils/format';
 import { getUserProfilePath } from '@/utils/profileNav';
 import { resolveLiveAuthor } from '@/utils/authorProfile';
+
+const EMPTY_ARRAY = Object.freeze([]);
+const EMPTY_OBJECT = Object.freeze({});
+const LONG_PRESS_MS = 420;
+const MOVE_CANCEL_PX = 8;
 
 const FLOATING_HEARTS = [
   { id: 'fh1', anim: 'animate-love-float-1', size: 'h-4 w-4', color: '#FF3B8A', delay: '0ms', offset: '-left-1 top-0' },
@@ -46,17 +52,227 @@ function FloatingLoveHearts({ large = false }) {
   );
 }
 
+/**
+ * Stable, flicker-free action button that:
+ * - Executes `onAction` cleanly on normal click/tap with zero blinking or jumping.
+ * - Activates smooth dragging ONLY after a deliberate long press (420ms).
+ * - Suppresses `onAction` when the user drags so releasing never misfires the action.
+ * - Clamps dragged positions inside the Hubbing video card.
+ */
+function DraggableActionIcon({
+  id,
+  offset = { x: 0, y: 0 },
+  onCommitOffset,
+  onAction,
+  ariaLabel,
+  className = '',
+  children,
+}) {
+  const buttonRef = useRef(null);
+  const timerRef = useRef(null);
+  const dragStateRef = useRef({
+    active: false,
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    baseX: 0,
+    baseY: 0,
+    currentX: 0,
+    currentY: 0,
+    bounds: null,
+  });
+  const suppressClickRef = useRef(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [liveOffset, setLiveOffset] = useState(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const clearLongPressTimer = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  const handlePointerDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+
+    suppressClickRef.current = false;
+    clearLongPressTimer();
+
+    const baseX = offset?.x || 0;
+    const baseY = offset?.y || 0;
+    const el = buttonRef.current;
+
+    let bounds = null;
+    if (el) {
+      const cardEl = el.closest('[data-hubbing-card]');
+      if (cardEl) {
+        const cardRect = cardEl.getBoundingClientRect();
+        const elRect = el.getBoundingClientRect();
+        bounds = {
+          minX: cardRect.left + 8 - (elRect.left - baseX),
+          maxX: cardRect.right - 8 - (elRect.right - baseX),
+          minY: cardRect.top + 8 - (elRect.top - baseY),
+          maxY: cardRect.bottom - 8 - (elRect.bottom - baseY),
+        };
+      }
+    }
+
+    dragStateRef.current = {
+      active: false,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      baseX,
+      baseY,
+      currentX: baseX,
+      currentY: baseY,
+      bounds,
+    };
+
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      const state = dragStateRef.current;
+      state.active = true;
+      suppressClickRef.current = true;
+      setIsDragging(true);
+      setLiveOffset({ x: state.baseX, y: state.baseY });
+
+      if (el && typeof el.setPointerCapture === 'function') {
+        try {
+          el.setPointerCapture(state.pointerId);
+        } catch {
+          // Ignore if pointer capture is unavailable
+        }
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        try {
+          navigator.vibrate(15);
+        } catch {
+          // Ignore vibration errors
+        }
+      }
+    }, LONG_PRESS_MS);
+  };
+
+  const handlePointerMove = (e) => {
+    const state = dragStateRef.current;
+    if (state.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - state.startX;
+    const dy = e.clientY - state.startY;
+
+    // Cancel pending long-press if user moves before hold completes (e.g. scrolling)
+    if (!state.active) {
+      if (Math.hypot(dx, dy) > MOVE_CANCEL_PX) {
+        clearLongPressTimer();
+      }
+      return;
+    }
+
+    e.stopPropagation();
+    e.preventDefault();
+
+    let nextX = state.baseX + dx;
+    let nextY = state.baseY + dy;
+
+    if (state.bounds) {
+      nextX = Math.min(Math.max(nextX, state.bounds.minX), state.bounds.maxX);
+      nextY = Math.min(Math.max(nextY, state.bounds.minY), state.bounds.maxY);
+    }
+
+    state.currentX = nextX;
+    state.currentY = nextY;
+    setLiveOffset({ x: nextX, y: nextY });
+  };
+
+  const finishDrag = (e) => {
+    clearLongPressTimer();
+    const state = dragStateRef.current;
+    if (state.pointerId !== e.pointerId) return;
+
+    const el = buttonRef.current;
+    if (state.active) {
+      e.stopPropagation();
+      if (el && typeof el.releasePointerCapture === 'function') {
+        try {
+          if (el.hasPointerCapture?.(e.pointerId)) {
+            el.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // Ignore release errors
+        }
+      }
+      const finalPos = { x: state.currentX, y: state.currentY };
+      state.active = false;
+      setIsDragging(false);
+      setLiveOffset(null);
+      onCommitOffset?.(id, finalPos);
+    }
+    state.pointerId = null;
+  };
+
+  const handleClick = (e) => {
+    e.stopPropagation();
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      e.preventDefault();
+      return;
+    }
+    onAction?.(e);
+  };
+
+  const displayX = liveOffset ? liveOffset.x : offset?.x || 0;
+  const displayY = liveOffset ? liveOffset.y : offset?.y || 0;
+
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      aria-label={ariaLabel}
+      draggable={false}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={finishDrag}
+      onPointerCancel={finishDrag}
+      onClick={handleClick}
+      onDragStart={(e) => e.preventDefault()}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{
+        transform: `translate3d(${displayX}px, ${displayY}px, 0)`,
+        touchAction: isDragging ? 'none' : 'manipulation',
+      }}
+      className={`select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+        isDragging ? 'z-30 cursor-grabbing' : 'cursor-pointer'
+      } ${className}`}
+    >
+      {children}
+    </button>
+  );
+}
+
 export default function HubbingFeedPage() {
   const navigate = useNavigate();
   const showToast = useToastStore((s) => s.showToast);
 
   const session = useAppStore((s) => s.session);
   const currentUser = useAppStore((s) => s.currentUser);
-  const storeHubClips = useAppStore((s) => s.hubclips || []);
-  const likedClips = useAppStore((s) => s.likedClips || {});
-  const savedClipIds = useAppStore((s) => s.savedClipIds || {});
-  const followedAuthors = useAppStore((s) => s.followedAuthors || {});
-  const userDirectory = useAppStore((s) => s.userDirectory || {});
+  const rawHubClips = useAppStore((s) => s.hubclips);
+  const rawLikedClips = useAppStore((s) => s.likedClips);
+  const rawSavedClipIds = useAppStore((s) => s.savedClipIds);
+  const rawFollowedAuthors = useAppStore((s) => s.followedAuthors);
+  const rawUserDirectory = useAppStore((s) => s.userDirectory);
+  const storeHubClips = rawHubClips || EMPTY_ARRAY;
+  const likedClips = rawLikedClips || EMPTY_OBJECT;
+  const savedClipIds = rawSavedClipIds || EMPTY_OBJECT;
+  const followedAuthors = rawFollowedAuthors || EMPTY_OBJECT;
+  const userDirectory = rawUserDirectory || EMPTY_OBJECT;
 
   const containerRef = useRef(null);
   const slideRefs = useRef({});
@@ -74,6 +290,11 @@ export default function HubbingFeedPage() {
   const [commentsClipId, setCommentsClipId] = useState(null);
   const [commentDraft, setCommentDraft] = useState('');
   const [shareClipId, setShareClipId] = useState(null);
+  const [iconOffsets, setIconOffsets] = useState({});
+
+  const handleCommitIconOffset = useCallback((iconId, pos) => {
+    setIconOffsets((prev) => ({ ...prev, [iconId]: pos }));
+  }, []);
 
   const clipsById = useMemo(() => {
     const map = {};
@@ -212,13 +433,13 @@ export default function HubbingFeedPage() {
     return clip.author;
   };
 
-  const handleToggleLike = async (clipId, instanceKey) => {
-    if (guardGuestWrite()) return;
-    if (!likedClips[clipId]) {
-      triggerHeartBurst(instanceKey, 'button');
-    }
-    await hubclipService.toggleLike(clipId);
-  };
+  const handleToggleLike = useCallback(
+    async (clipId) => {
+      if (guardGuestWrite()) return;
+      await hubclipService.toggleLike(clipId);
+    },
+    [guardGuestWrite]
+  );
 
   const handleDoubleTapLike = async (clipId, instanceKey) => {
     if (guardGuestWrite()) return;
@@ -288,6 +509,11 @@ export default function HubbingFeedPage() {
     setCommentDraft('');
   };
 
+  const handleDeleteComment = async (clipId, commentId) => {
+    if (guardGuestWrite()) return;
+    await hubclipService.deleteComment(clipId, commentId);
+  };
+
   if (storeHubClips.length === 0) {
     return (
       <EmptyState
@@ -305,6 +531,7 @@ export default function HubbingFeedPage() {
   const shareTarget = activeShareClip
     ? {
         id: activeShareClip.id,
+        isHubClip: true,
         authorName: activeShareClip.author,
         handle: activeShareClip.handle,
         authorAvatar: activeShareClip.avatar,
@@ -340,7 +567,10 @@ export default function HubbingFeedPage() {
               data-index={idx}
               className="flex h-full w-full shrink-0 snap-start snap-always items-center justify-center py-0.5"
             >
-              <div className="relative h-full w-full max-w-[440px] overflow-hidden rounded-3xl border border-hubble-purpleBorder/80 bg-[#0F0921] shadow-hubble dark:border-cosmic-border dark:shadow-cosmic">
+              <div
+                data-hubbing-card
+                className="relative h-full w-full max-w-[440px] overflow-hidden rounded-3xl border border-hubble-purpleBorder/80 bg-[#0F0921] shadow-hubble dark:border-cosmic-border dark:shadow-cosmic"
+              >
                 {/* Full-Height Vertical Video */}
                 <video
                   ref={(el) => {
@@ -395,28 +625,23 @@ export default function HubbingFeedPage() {
                     </div>
                   )}
 
-                {/* Vertical Right-Side Actions: Like, Comment, Share, Save */}
+                {/* Vertical Right-Side Actions: Like, Comment, Share, Save (Long-press to drag) */}
                 <div
                   onClick={(e) => e.stopPropagation()}
                   className="absolute bottom-24 right-3 z-20 flex flex-col items-center gap-4"
                 >
-                  <button
-                    type="button"
-                    aria-label={isLiked ? 'Unlike HubClip' : 'Like HubClip'}
-                    onClick={() => handleToggleLike(clip.id, entry.instanceKey)}
-                    className="focus-ring relative flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                  <DraggableActionIcon
+                    id="like"
+                    offset={iconOffsets.like}
+                    onCommitOffset={handleCommitIconOffset}
+                    ariaLabel={isLiked ? 'Unlike HubClip' : 'Like HubClip'}
+                    onAction={() => handleToggleLike(clip.id)}
+                    className="relative flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]"
                   >
-                    {heartBurst?.instanceKey === entry.instanceKey && (
-                      <FloatingLoveHearts key={`btn-${heartBurst.key}`} />
-                    )}
                     <Heart
                       className={
                         isLiked
-                          ? `h-7 w-7 fill-[#EF4444] text-[#EF4444] ${
-                              heartBurst?.instanceKey === entry.instanceKey
-                                ? 'animate-heart-pop'
-                                : ''
-                            }`
+                          ? 'h-7 w-7 fill-[#EF4444] text-[#EF4444]'
                           : 'h-7 w-7 text-white'
                       }
                       strokeWidth={2}
@@ -424,40 +649,45 @@ export default function HubbingFeedPage() {
                     <span className="text-[11px] font-bold leading-none text-white">
                       {formatCompactCount(clip.likesCount || 0)}
                     </span>
-                  </button>
+                  </DraggableActionIcon>
 
-                  <button
-                    type="button"
-                    aria-label="Open comments"
-                    onClick={() => setCommentsClipId(clip.id)}
-                    className="focus-ring flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                  <DraggableActionIcon
+                    id="comment"
+                    offset={iconOffsets.comment}
+                    onCommitOffset={handleCommitIconOffset}
+                    ariaLabel="Open comments"
+                    onAction={() => setCommentsClipId(clip.id)}
+                    className="flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]"
                   >
-                    <MessageCircle className="h-7 w-7 text-white" strokeWidth={2} />
+                    <MessageCircle className="h-6 w-6 text-white" strokeWidth={2} />
                     <span className="text-[11px] font-bold leading-none text-white">
                       {getExactCommentCount(clip)}
                     </span>
-                  </button>
+                  </DraggableActionIcon>
 
-                  <button
-                    type="button"
-                    aria-label="Share HubClip"
-                    onClick={() => {
+                  <DraggableActionIcon
+                    id="share"
+                    offset={iconOffsets.share}
+                    onCommitOffset={handleCommitIconOffset}
+                    ariaLabel="Share HubClip"
+                    onAction={() => {
                       setShareClipId(clip.id);
-                      hubclipService.shareClip(clip.id);
                     }}
-                    className="focus-ring flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                    className="flex flex-col items-center gap-1 rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]"
                   >
                     <Send className="h-7 w-7 text-white" strokeWidth={2} />
                     <span className="text-[11px] font-bold leading-none text-white">
                       {formatCompactCount(clip.sharesCount || 0)}
                     </span>
-                  </button>
+                  </DraggableActionIcon>
 
-                  <button
-                    type="button"
-                    aria-label={isSaved ? 'Remove bookmark' : 'Save HubClip'}
-                    onClick={() => handleToggleSave(clip.id)}
-                    className="focus-ring flex flex-col items-center rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)] transition-transform active:scale-90"
+                  <DraggableActionIcon
+                    id="save"
+                    offset={iconOffsets.save}
+                    onCommitOffset={handleCommitIconOffset}
+                    ariaLabel={isSaved ? 'Remove bookmark' : 'Save HubClip'}
+                    onAction={() => handleToggleSave(clip.id)}
+                    className="flex flex-col items-center rounded-xl p-1 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]"
                   >
                     <Bookmark
                       className={
@@ -465,7 +695,7 @@ export default function HubbingFeedPage() {
                       }
                       strokeWidth={2}
                     />
-                  </button>
+                  </DraggableActionIcon>
                 </div>
 
                 {/* Bottom Creator Info, Caption & Audio Bar */}
@@ -530,13 +760,20 @@ export default function HubbingFeedPage() {
                     {clip.caption}
                   </p>
 
-                  <div className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
+                  <DraggableActionIcon
+                    id="music"
+                    offset={iconOffsets.music}
+                    onCommitOffset={handleCommitIconOffset}
+                    ariaLabel={muted ? 'Unmute audio' : 'Mute audio'}
+                    onAction={() => setMuted((m) => !m)}
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-md"
+                  >
                     <Music className="h-3 w-3 shrink-0 text-hubble-primaryLight" aria-hidden="true" />
                     <span className="truncate">
                       {clip.musicTitle}
                       {clip.musicAuthor ? ` · ${clip.musicAuthor}` : ''}
                     </span>
-                  </div>
+                  </DraggableActionIcon>
                 </div>
               </div>
             </section>
@@ -596,9 +833,22 @@ export default function HubbingFeedPage() {
                         >
                           {name}
                         </button>
-                        <span className="shrink-0 text-[10px] text-hubble-textMuted dark:text-cosmic-muted">
-                          {c.timeAgo}
-                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="text-[10px] text-hubble-textMuted dark:text-cosmic-muted">
+                            {c.timeAgo}
+                          </span>
+                          {(c.isCurrentUser ||
+                            (currentUser?.id && c.authorId === currentUser.id)) && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteComment(activeCommentsClip.id, c.id)}
+                              aria-label="Delete comment"
+                              className="focus-ring rounded p-0.5 text-hubble-textMuted transition hover:text-rose-600 dark:text-cosmic-muted dark:hover:text-rose-400"
+                            >
+                              <Trash2 className="h-3 w-3" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <p className="mt-0.5 text-xs text-hubble-textBody dark:text-cosmic-muted">
                         {c.text}
@@ -618,7 +868,7 @@ export default function HubbingFeedPage() {
               aria-label="Write a comment"
             />
             <Button type="submit" size="sm" leftIcon={<Send className="h-3.5 w-3.5" />}>
-              Post
+              Hubb
             </Button>
           </form>
         </div>

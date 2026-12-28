@@ -1,5 +1,33 @@
 export const MOCK_BUBBLES = [
   {
+    id: 'hihubble-founders',
+    name: 'b/HiHubbleCreators',
+    iconName: 'sparkles',
+    color: '#7C3AED',
+    members: '1.2K',
+    description: 'Product ideas, creator tips, and community votes for building HiHubble together.',
+    joinedByDefault: true,
+    createdById: 'usr_hymasri',
+    createdByName: 'Hymasri',
+    createdByHandle: '@hymasri',
+    createdAt: Date.now() - 2 * 24 * 60 * 60 * 1000,
+    isPublic: true,
+  },
+  {
+    id: 'weekend-photography',
+    name: 'b/GoldenHourShots',
+    iconName: 'camera',
+    color: '#F59E0B',
+    members: '845',
+    description: 'Should mobile photography compete alongside DSLR shots in monthly showcases?',
+    joinedByDefault: true,
+    createdById: 'usr_hymasri',
+    createdByName: 'Hymasri',
+    createdByHandle: '@hymasri',
+    createdAt: Date.now() - 5 * 24 * 60 * 60 * 1000,
+    isPublic: true,
+  },
+  {
     id: 'debate-club',
     name: 'b/DebateClub',
     iconName: 'flame',
@@ -7,6 +35,10 @@ export const MOCK_BUBBLES = [
     members: '24.8K',
     description: 'Structured debates on tech, culture, and daily hot takes.',
     joinedByDefault: true,
+    createdById: 'sug_1',
+    createdByName: 'Alex Rivers',
+    createdByHandle: '@alex_rivers',
+    isPublic: true,
   },
   {
     id: 'hyderabad-local',
@@ -16,6 +48,10 @@ export const MOCK_BUBBLES = [
     members: '18.2K',
     description: 'Local recommendations, food spots, meetups, and city buzz.',
     joinedByDefault: true,
+    createdById: 'sug_3',
+    createdByName: 'Sarah Chen',
+    createdByHandle: '@sarah_c',
+    isPublic: true,
   },
   {
     id: 'indie-makers',
@@ -25,6 +61,10 @@ export const MOCK_BUBBLES = [
     members: '14.5K',
     description: 'Builders shipping apps, startups, and side projects.',
     joinedByDefault: true,
+    createdById: 'sug_2',
+    createdByName: 'Jamie Sun',
+    createdByHandle: '@jamie_codes',
+    isPublic: true,
   },
   {
     id: 'creative-hub',
@@ -34,6 +74,10 @@ export const MOCK_BUBBLES = [
     members: '11.9K',
     description: 'Design critiques, motion, and visual storytelling.',
     joinedByDefault: false,
+    createdById: 'sug_5',
+    createdByName: 'Maya Patel',
+    createdByHandle: '@maya_travels',
+    isPublic: true,
   },
 ];
 
@@ -131,6 +175,13 @@ export const MOCK_BUBBLE_POSTS = [
     isDebate: false,
     upvotes: 162,
     downvotes: 6,
-    comments: [],
+    comments: [
+      {
+        id: 'bpc-5',
+        authorName: 'Alex Rivers',
+        text: 'GPU-only transforms made a night-and-day difference on our video feed.',
+        timeAgo: '2h ago',
+      },
+    ],
   },
 ];

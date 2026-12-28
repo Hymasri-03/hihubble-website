@@ -185,11 +185,11 @@ export function PostOptionsMenuModal({ post, onClose }) {
     e.preventDefault();
     if (guardGuest()) return;
     if (alreadyReported) {
-      setReportError('You have already reported this post.');
+      setReportError('You have already reported this hubb.');
       return;
     }
     if (!reportReason) {
-      setReportError('Please select a reason for reporting this post.');
+      setReportError('Please select a reason for reporting this hubb.');
       return;
     }
 
@@ -202,7 +202,7 @@ export function PostOptionsMenuModal({ post, onClose }) {
     });
 
     if (result?.duplicate) {
-      setReportError('You have already reported this post.');
+      setReportError('You have already reported this hubb.');
       return;
     }
     if (!result?.ok) {
@@ -222,13 +222,13 @@ export function PostOptionsMenuModal({ post, onClose }) {
     ? [
         {
           id: 'save',
-          label: isSaved ? 'Unsave Post' : 'Save Post',
+          label: isSaved ? 'Unsave Hubb' : 'Save Hubb',
           icon: Bookmark,
           onClick: handleSave,
         },
         {
           id: 'copy',
-          label: 'Copy Post Link',
+          label: 'Copy Hubb Link',
           icon: Link2,
           onClick: handleCopyLink,
         },
@@ -240,13 +240,13 @@ export function PostOptionsMenuModal({ post, onClose }) {
         },
         {
           id: 'archive',
-          label: 'Archive Post',
+          label: 'Archive Hubb',
           icon: Archive,
           onClick: handleArchive,
         },
         {
           id: 'delete',
-          label: 'Delete Post',
+          label: 'Delete Hubb',
           icon: Trash2,
           danger: true,
           onClick: () => setConfirmAction('delete'),
@@ -265,7 +265,7 @@ export function PostOptionsMenuModal({ post, onClose }) {
           : []),
         {
           id: 'save',
-          label: isSaved ? 'Unsave Post' : 'Save Post',
+          label: isSaved ? 'Unsave Hubb' : 'Save Hubb',
           icon: Bookmark,
           onClick: handleSave,
         },
@@ -277,13 +277,13 @@ export function PostOptionsMenuModal({ post, onClose }) {
         },
         {
           id: 'copy',
-          label: 'Copy Post Link',
+          label: 'Copy Hubb Link',
           icon: Link2,
           onClick: handleCopyLink,
         },
         {
           id: 'hide',
-          label: 'Hide Post',
+          label: 'Hide Hubb',
           icon: EyeOff,
           onClick: handleHide,
         },
@@ -307,7 +307,7 @@ export function PostOptionsMenuModal({ post, onClose }) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Post options"
+      aria-label="Hubb options"
       onClick={onClose}
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-3 backdrop-blur-[2px] sm:items-center"
     >
@@ -325,7 +325,7 @@ export function PostOptionsMenuModal({ post, onClose }) {
                 Block {authorName}?
               </h3>
               <p className="mt-1 text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                You won&apos;t see posts from {authorHandle} in your feeds.
+                You won&apos;t see hubbs from {authorHandle} in your feeds.
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2 pt-1">
@@ -356,10 +356,10 @@ export function PostOptionsMenuModal({ post, onClose }) {
               </span>
               <div className="min-w-0">
                 <h3 className="font-display text-base font-bold text-[#1E1B4B] dark:text-white">
-                  Report Post
+                  Report Hubb
                 </h3>
                 <p className="truncate text-xs text-hubble-textMuted dark:text-cosmic-muted">
-                  Why are you reporting {authorName}&apos;s post?
+                  Why are you reporting {authorName}&apos;s hubb?
                 </p>
               </div>
             </div>
@@ -367,7 +367,7 @@ export function PostOptionsMenuModal({ post, onClose }) {
             {alreadyReported ? (
               <div className="space-y-3 pt-1">
                 <p className="rounded-xl border border-hubble-purpleBorder bg-hubble-purpleBg/60 px-3 py-2.5 text-xs font-medium text-hubble-textPrimary dark:border-cosmic-border dark:bg-cosmic-surface dark:text-cosmic-muted">
-                  You have already reported this post. It is queued for admin review.
+                  You have already reported this hubb. It is queued for admin review.
                 </p>
                 <button
                   type="button"
@@ -472,7 +472,7 @@ export function PostOptionsMenuModal({ post, onClose }) {
             </div>
             <div>
               <h3 className="font-display text-base font-bold text-[#1E1B4B] dark:text-white">
-                Delete this post?
+                Delete this hubb?
               </h3>
               <p className="mt-1 text-xs text-hubble-textMuted dark:text-cosmic-muted">
                 This action cannot be undone.

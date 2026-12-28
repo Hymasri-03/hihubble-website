@@ -5,6 +5,38 @@ const now = Date.now();
 
 export const MOCK_STORY_GROUPS = [
   {
+    id: 'you',
+    name: 'Your Story',
+    avatar: PROFILE_AVATARS.hymasri,
+    isCurrentUser: true,
+    stories: [
+      {
+        id: 'you-1',
+        authorId: 'usr_hymasri',
+        authorName: 'Hymasri',
+        authorAvatar: PROFILE_AVATARS.hymasri,
+        mediaUri:
+          'https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?w=800&auto=format&fit=crop&q=80',
+        caption: 'Behind the scenes building HiHubble 💜✨',
+        timeAgo: '25m ago',
+        createdAt: now - 25 * 60 * 1000,
+        expiresAt: now + 23 * HOUR_MS,
+        viewsCount: 4,
+        viewers: [
+          { id: 'sug_1', name: 'Alex Rivers', handle: '@alex_rivers', avatar: PROFILE_AVATARS.alex, viewedAt: '6m ago' },
+          { id: 'sug_3', name: 'Sarah Chen', handle: '@sarah_c', avatar: PROFILE_AVATARS.sarah, viewedAt: '11m ago' },
+          { id: 'sug_2', name: 'Jamie Sun', handle: '@jamie_codes', avatar: PROFILE_AVATARS.jamie, viewedAt: '15m ago' },
+          { id: 'usr_ujwala', name: 'Ujwala', handle: '@ujwala', avatar: PROFILE_AVATARS.ujwala, viewedAt: '21m ago' },
+        ],
+        location: {
+          id: 'loc_hit_1',
+          name: 'Hitech City',
+          subtitle: 'Hyderabad, Telangana, India',
+        },
+      },
+    ],
+  },
+  {
     id: 'alex',
     name: 'Alex Rivers',
     avatar: PROFILE_AVATARS.alex,
@@ -19,6 +51,12 @@ export const MOCK_STORY_GROUPS = [
         timeAgo: '1h ago',
         createdAt: now - 1 * HOUR_MS,
         expiresAt: now + 23 * HOUR_MS,
+        viewsCount: 3,
+        viewers: [
+          { id: 'sug_2', name: 'Sarah Chen', handle: '@sarah_chen', avatar: PROFILE_AVATARS.sarah, viewedAt: '22m ago' },
+          { id: 'sug_3', name: 'Jamie Sun', handle: '@jamie_sun', avatar: PROFILE_AVATARS.jamie, viewedAt: '40m ago' },
+          { id: 'sug_4', name: 'Marcus', handle: '@marcus_v', avatar: PROFILE_AVATARS.marcus, viewedAt: '51m ago' },
+        ],
         music: {
           id: '1445949267',
           title: 'Sunflower (Spider-Man: Into the S...',
@@ -44,6 +82,11 @@ export const MOCK_STORY_GROUPS = [
         timeAgo: '45m ago',
         createdAt: now - 45 * 60 * 1000,
         expiresAt: now + 23 * HOUR_MS,
+        viewsCount: 2,
+        viewers: [
+          { id: 'sug_2', name: 'Sarah Chen', handle: '@sarah_chen', avatar: PROFILE_AVATARS.sarah, viewedAt: '18m ago' },
+          { id: 'sug_3', name: 'Jamie Sun', handle: '@jamie_sun', avatar: PROFILE_AVATARS.jamie, viewedAt: '30m ago' },
+        ],
       },
     ],
   },
@@ -62,6 +105,11 @@ export const MOCK_STORY_GROUPS = [
         timeAgo: '3h ago',
         createdAt: now - 3 * HOUR_MS,
         expiresAt: now + 21 * HOUR_MS,
+        viewsCount: 2,
+        viewers: [
+          { id: 'sug_1', name: 'Alex Rivers', handle: '@alex_rivers', avatar: PROFILE_AVATARS.alex, viewedAt: '1h ago' },
+          { id: 'sug_2', name: 'Sarah Chen', handle: '@sarah_chen', avatar: PROFILE_AVATARS.sarah, viewedAt: '2h ago' },
+        ],
       },
     ],
   },
@@ -80,6 +128,11 @@ export const MOCK_STORY_GROUPS = [
         timeAgo: '5h ago',
         createdAt: now - 5 * HOUR_MS,
         expiresAt: now + 19 * HOUR_MS,
+        viewsCount: 2,
+        viewers: [
+          { id: 'sug_1', name: 'Alex Rivers', handle: '@alex_rivers', avatar: PROFILE_AVATARS.alex, viewedAt: '2h ago' },
+          { id: 'sug_4', name: 'Marcus', handle: '@marcus_v', avatar: PROFILE_AVATARS.marcus, viewedAt: '3h ago' },
+        ],
         music: {
           id: '1624932774',
           title: 'POP!',
@@ -105,6 +158,10 @@ export const MOCK_STORY_GROUPS = [
         timeAgo: '4h ago',
         createdAt: now - 4 * HOUR_MS,
         expiresAt: now + 20 * HOUR_MS,
+        viewsCount: 1,
+        viewers: [
+          { id: 'sug_1', name: 'Alex Rivers', handle: '@alex_rivers', avatar: PROFILE_AVATARS.alex, viewedAt: '1h ago' },
+        ],
       },
     ],
   },
@@ -123,6 +180,11 @@ export const MOCK_STORY_GROUPS = [
         timeAgo: '8h ago',
         createdAt: now - 8 * HOUR_MS,
         expiresAt: now + 16 * HOUR_MS,
+        viewsCount: 2,
+        viewers: [
+          { id: 'sug_1', name: 'Alex Rivers', handle: '@alex_rivers', avatar: PROFILE_AVATARS.alex, viewedAt: '3h ago' },
+          { id: 'sug_3', name: 'Jamie Sun', handle: '@jamie_sun', avatar: PROFILE_AVATARS.jamie, viewedAt: '5h ago' },
+        ],
       },
     ],
   },

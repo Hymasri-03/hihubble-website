@@ -17,10 +17,10 @@ import {
   Play,
   Radio,
   Settings as SettingsIcon,
+  SquarePlay,
   Tag,
   Trash2,
   UserPlus,
-  Video,
   X,
   Zap,
 } from 'lucide-react';
@@ -64,8 +64,8 @@ import { resolveLiveAuthor } from '@/utils/authorProfile';
 import { readSessionState, writeSessionState } from '@/utils/navigation';
 
 const PROFILE_ICON_TABS = [
-  { id: 'posts', label: 'Your Posts', icon: ImageIcon },
-  { id: 'hubclips', label: 'Hubclips', icon: Video },
+  { id: 'posts', label: 'Your Hubbs', icon: ImageIcon },
+  { id: 'hubclips', label: 'Hubclips', icon: SquarePlay },
   { id: 'saved', label: 'Saved Hubbs', icon: Bookmark },
   { id: 'tagged', label: 'Tagged', icon: Tag },
 ];
@@ -233,9 +233,9 @@ export default function ProfilePage() {
       if (detailPostId === postId) {
         setDetailPostId(null);
       }
-      showToast('Removed post from Saved', 'info');
+      showToast('Removed hubb from Saved', 'info');
     } catch {
-      showToast('Could not remove saved post', 'error');
+      showToast('Could not remove saved hubb', 'error');
     }
   };
 
@@ -386,7 +386,7 @@ export default function ProfilePage() {
       handle: cleanHandle,
       avatar:
         'https://images.unsplash.com/photo-1504257432389-52343af06ae3?w=300&auto=format&fit=crop&q=80',
-      taggedInTitle: tagNote.trim() || 'Latest Hub Post',
+      taggedInTitle: tagNote.trim() || 'Latest Hubb',
       taggedDate: 'Just now',
     });
     setTagName('');
@@ -546,7 +546,7 @@ export default function ProfilePage() {
             </button>
           </div>
 
-          {/* 3-Column Stats Row (YOUR POSTS | HUBBERS | HUBS) */}
+          {/* 3-Column Stats Row (YOUR HUBBS | HUBBERS | HUBS) */}
           <div className="mt-4 grid grid-cols-3 gap-2">
             <button
               type="button"
@@ -557,7 +557,7 @@ export default function ProfilePage() {
                 {userPosts.length}
               </span>
               <span className="mt-0.5 text-[10px] font-bold tracking-wider text-hubble-textMuted dark:text-cosmic-muted">
-                YOUR POSTS
+                YOUR HUBBS
               </span>
             </button>
 
@@ -635,7 +635,7 @@ export default function ProfilePage() {
           <EmptyState
             icon={<Camera className="h-7 w-7" />}
             title="No hubs shared yet."
-            description="Capture a moment or post an update to share with your hubbers!"
+            description="Capture a moment or hubb an update to share with your hubbers!"
             actionLabel="+ Create First Hub"
             onAction={() => setComposerOpen(true)}
           />
@@ -669,7 +669,7 @@ export default function ProfilePage() {
                       e.stopPropagation();
                       setMenuPost(post);
                     }}
-                    aria-label="Post options"
+                    aria-label="Hubb options"
                     className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
                   >
                     <MoreVertical className="h-4 w-4" aria-hidden="true" />
@@ -728,7 +728,7 @@ export default function ProfilePage() {
           <EmptyState
             icon={<Bookmark className="h-7 w-7" />}
             title="Saved items are private."
-            description="Sign in to view and manage the posts you have saved."
+            description="Sign in to view and manage the hubbs you have saved."
             actionLabel="Sign In"
             onAction={() => navigate('/auth')}
           />
@@ -762,7 +762,7 @@ export default function ProfilePage() {
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
               {[
                 { id: 'all', label: `All (${totalSavedCount})` },
-                { id: 'posts', label: `Hubs (${savedPosts.length})` },
+                { id: 'posts', label: `Hubbs (${savedPosts.length})` },
                 { id: 'music', label: `Music (${savedMusic.length})` },
               ].map((pill) => (
                 <button
@@ -908,7 +908,7 @@ export default function ProfilePage() {
                             e.stopPropagation();
                             setMenuPost(post);
                           }}
-                          aria-label="Post options"
+                          aria-label="Hubb options"
                           className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
                         >
                           <MoreVertical className="h-4 w-4" aria-hidden="true" />
@@ -916,7 +916,7 @@ export default function ProfilePage() {
                         <button
                           type="button"
                           onClick={() => handleRemoveSavedPost(post.id)}
-                          aria-label="Unsave post"
+                          aria-label="Unsave hubb"
                           title="Remove from Saved"
                           className="focus-ring flex h-8 w-8 items-center justify-center rounded-xl border border-hubble-purpleBorder text-hubble-primary hover:bg-hubble-purpleSoft dark:border-cosmic-border dark:text-cosmic-accent"
                         >
@@ -967,7 +967,7 @@ export default function ProfilePage() {
                       ) : post.mediaUri ? (
                         <img
                           src={post.mediaUri}
-                          alt={post.caption || `${liveAuthor.name}'s saved post`}
+                          alt={post.caption || `${liveAuthor.name}'s saved hubb`}
                           loading="lazy"
                           className="max-h-72 w-full rounded-2xl object-cover"
                         />
@@ -992,7 +992,7 @@ export default function ProfilePage() {
                           {getExactCommentCount(post)}
                         </span>
                         <span className="ml-auto text-[11px] font-semibold text-hubble-primary dark:text-cosmic-accent">
-                          View Post
+                          View Hubb
                         </span>
                       </div>
                     </button>
@@ -1081,7 +1081,7 @@ export default function ProfilePage() {
             </form>
           )}
 
-          {/* Full-width 2-Pill Bar: Tagged People (3) | Tagged Posts (0) */}
+          {/* Full-width 2-Pill Bar: Tagged People (3) | Tagged Hubbs (0) */}
           <div className="grid grid-cols-2 rounded-2xl border border-hubble-purpleBorder/80 bg-[#FBF9FF] p-1 dark:border-cosmic-border dark:bg-cosmic-elevated/80">
             <button
               type="button"
@@ -1103,7 +1103,7 @@ export default function ProfilePage() {
                   : 'text-hubble-textPrimary dark:text-cosmic-accent'
               }`}
             >
-              Tagged Posts (0)
+              Tagged Hubbs (0)
             </button>
           </div>
 
@@ -1113,7 +1113,7 @@ export default function ProfilePage() {
               <EmptyState
                 icon={<Tag className="h-7 w-7" />}
                 title="No tagged people yet."
-                description="Tag your friends and teammates in posts to highlight them here!"
+                description="Tag your friends and teammates in hubbs to highlight them here!"
                 actionLabel="+ Tag Someone"
                 onAction={() => setShowTagForm(true)}
               />
@@ -1165,8 +1165,8 @@ export default function ProfilePage() {
           ) : (
             <EmptyState
               icon={<ImageIcon className="h-7 w-7" />}
-              title="No tagged posts yet."
-              description="Posts you are tagged in by friends will show up right here."
+              title="No tagged hubbs yet."
+              description="Hubbs you are tagged in by friends will show up right here."
             />
           )}
         </section>
@@ -1312,7 +1312,7 @@ export default function ProfilePage() {
       <AdaptiveModal
         open={Boolean(activeDetailPost)}
         onClose={() => setDetailPostId(null)}
-        title="Saved Post"
+        title="Saved Hubb"
         maxWidthClass="md:max-w-lg"
       >
         {activeDetailPost && (() => {
@@ -1414,7 +1414,7 @@ export default function ProfilePage() {
               ) : activeDetailPost.mediaUri ? (
                 <img
                   src={activeDetailPost.mediaUri}
-                  alt={activeDetailPost.caption || `${detailAuthor.name}'s post`}
+                  alt={activeDetailPost.caption || `${detailAuthor.name}'s hubb`}
                   className="max-h-96 w-full rounded-2xl object-cover"
                 />
               ) : null}

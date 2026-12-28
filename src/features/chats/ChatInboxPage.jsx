@@ -659,7 +659,7 @@ export default function ChatInboxPage() {
                               ) : previewImage ? (
                                 <img
                                   src={previewImage}
-                                  alt={liveOriginal.caption || `Post by ${spAuthor.name}`}
+                                  alt={liveOriginal.caption || `Hubb by ${spAuthor.name}`}
                                   loading="lazy"
                                   className="max-h-48 w-full object-cover"
                                 />
@@ -672,7 +672,7 @@ export default function ChatInboxPage() {
                                   </p>
                                 )}
                                 <p className="text-[10px] font-semibold opacity-75">
-                                  Tap to view post
+                                  Tap to view hubb
                                 </p>
                               </div>
                             </button>
@@ -970,7 +970,7 @@ export default function ChatInboxPage() {
         <AdaptiveModal
           open={Boolean(viewedSharedPost)}
           onClose={() => setViewedSharedPost(null)}
-          title="Shared Post"
+          title="Shared Hubb"
           maxWidthClass="md:max-w-lg"
         >
           {viewedSharedPost && (() => {
@@ -1043,7 +1043,7 @@ export default function ChatInboxPage() {
                     <button
                       type="button"
                       onClick={() => setSharedMenuPost(livePost)}
-                      aria-label="Post options"
+                      aria-label="Hubb options"
                       className="focus-ring flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-hubble-textMuted transition-colors hover:bg-hubble-purpleBg hover:text-hubble-primary dark:text-cosmic-muted dark:hover:bg-cosmic-elevated dark:hover:text-cosmic-accent"
                     >
                       <MoreVertical className="h-4 w-4" aria-hidden="true" />
@@ -1083,7 +1083,7 @@ export default function ChatInboxPage() {
                 ) : livePost.mediaUri ? (
                   <img
                     src={livePost.mediaUri}
-                    alt={livePost.caption || `Post by ${author.name}`}
+                    alt={livePost.caption || `Hubb by ${author.name}`}
                     className="max-h-96 w-full rounded-2xl object-cover"
                   />
                 ) : null}

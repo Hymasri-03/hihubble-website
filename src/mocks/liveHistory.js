@@ -133,7 +133,7 @@ export const MOCK_ACTIVITY_HISTORY = [
   {
     id: 'act_init_1',
     category: 'like',
-    title: 'Liked a Hub post',
+    title: 'Liked a Hubb',
     detail: 'Alex Rivers · Golden hour drone shots over the ridge',
     timestamp: Date.now() - 1000 * 60 * 18,
     timeLabel: '18m ago',
